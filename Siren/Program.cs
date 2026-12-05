@@ -2,9 +2,9 @@
 using Hermes.Blazor;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Mythetech.Framework.Desktop;
-using Mythetech.Framework.Desktop.Environment;
 using Mythetech.Framework.Desktop.Hermes;
 using Mythetech.Framework.Infrastructure.Guards;
 using Mythetech.Framework.Infrastructure.Initialization;
@@ -78,7 +78,7 @@ namespace Siren
                 .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
                 .Build();
 
-            ConfigureServices(appBuilder.Services, configuration);
+            ConfigureServices(appBuilder.Services, configuration, appBuilder.Environment);
 
             appBuilder.RootComponents.Add<Components.App>("#app");
 
@@ -106,7 +106,7 @@ namespace Siren
         /// <summary>
         /// Registers the services for the main desktop application.
         /// </summary>
-        public static void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+        public static void ConfigureServices(IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
         {
             services
                   .AddLogging(builder =>
@@ -139,7 +139,7 @@ namespace Siren
 
             services.AddPluginFramework();
 
-            services.AddRuntimeEnvironment(System.Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")?.Equals("Production", StringComparison.OrdinalIgnoreCase) ?? false ? DesktopRuntimeEnvironment.Production() : DesktopRuntimeEnvironment.Development());
+            services.AddRuntimeEnvironment(environment);
 
             services.AddSirenComponents<HistoryService, CollectionsService, VariablesService, AppDataService, MockServerService>();
 
