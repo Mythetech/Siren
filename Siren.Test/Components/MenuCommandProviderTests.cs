@@ -52,10 +52,9 @@ public class MenuCommandProviderTests : TestContext
         Services.AddSingleton(pluginState);
         Services.AddSingleton<PluginLoader>();
         Services.AddSingleton<PluginMenuCallbackRegistry>();
-        Services.AddSingleton(provider => new PluginContext
+        Services.AddSingleton(new PluginContext
         {
             MessageBus = _bus,
-            Services = provider,
             StateStore = new PluginStateStore(pluginState),
         });
         Services.AddLogging();
