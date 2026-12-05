@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Siren": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}
