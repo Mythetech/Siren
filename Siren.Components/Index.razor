@@ -18,7 +18,6 @@
 @using System.Runtime.InteropServices
 @using Mythetech.Framework.Desktop.Updates
 @using Mythetech.Framework.Infrastructure.Plugins
-@using Mythetech.Framework.Infrastructure.Smoke
 @using Siren.Components.Settings
 @using Siren.Components.SessionStats
 
@@ -81,8 +80,6 @@
     [Inject] protected PluginLoader PluginLoader { get; set; } = default!;
 
     [Inject] protected IUpdateService UpdateService { get; set; } = default!;
-
-    [Inject] protected ISmokeTestContext SmokeTest { get; set; } = default!;
 
     private MudSplitPanel _outerSplitter = default!;
 
@@ -150,10 +147,7 @@
     {
         if (firstRender)
         {
-            // The packaged builds CI smoke tests count as installed, so without this a smoke run would query the
-            // release feed and could offer an update.
-            if (!SmokeTest.IsEnabled)
-                await UpdateService.CheckForUpdatesOnStartupAsync();
+            await UpdateService.CheckForUpdatesOnStartupAsync();
         }
     }
 

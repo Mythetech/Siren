@@ -6,7 +6,6 @@ using Mythetech.Framework.Desktop.Updates;
 using Mythetech.Framework.Infrastructure.Files;
 using Mythetech.Framework.Infrastructure.MessageBus;
 using Mythetech.Framework.Infrastructure.Plugins;
-using Mythetech.Framework.Infrastructure.Smoke;
 using NSubstitute;
 using Shouldly;
 using Siren.Components.Http;
@@ -30,8 +29,6 @@ public class IndexTests : TestContext
         var variables = Substitute.For<IVariableService>();
         variables.GetVariables().Returns([]);
         variables.GetEnvironments().Returns([]);
-        var smokeTest = Substitute.For<ISmokeTestContext>();
-        smokeTest.IsEnabled.Returns(true);
 
         _tabs = this.AddRequestTabs();
         Services.AddSingleton(_sender);
@@ -44,7 +41,6 @@ public class IndexTests : TestContext
         Services.AddSingleton<PluginState>();
         Services.AddSingleton<PluginLoader>();
         Services.AddSingleton(Substitute.For<IUpdateService>());
-        Services.AddSingleton(smokeTest);
         Services.AddLogging();
         this.AddReadyJsGuards();
         JSInterop.Mode = JSRuntimeMode.Loose;

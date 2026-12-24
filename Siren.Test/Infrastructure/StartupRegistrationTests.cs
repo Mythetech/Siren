@@ -1,11 +1,14 @@
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
+using Mythetech.Framework.Infrastructure.Environment;
 using Mythetech.Framework.Infrastructure.Initialization;
 using Mythetech.Framework.Infrastructure.Smoke;
+using NSubstitute;
 using Siren.Components.Http;
 using Siren.Smoke;
 
@@ -13,11 +16,24 @@ namespace Siren.Test.Infrastructure;
 
 public class StartupRegistrationTests
 {
-    private static ServiceCollection AppServices()
+    private static ServiceCollection AppServices(string environmentName = "Production")
     {
+        var environment = Substitute.For<IHostEnvironment>();
+        environment.EnvironmentName.Returns(environmentName);
+
         var services = new ServiceCollection();
-        Program.ConfigureServices(services, new ConfigurationBuilder().Build());
+        Program.ConfigureServices(services, new ConfigurationBuilder().Build(), environment);
         return services;
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Development")]
+    public void AppServices_Report_The_Host_Environment_As_The_Runtime_Environment(string environmentName)
+    {
+        using var provider = AppServices(environmentName).BuildServiceProvider();
+
+        provider.GetRequiredService<IRuntimeEnvironment>().Name.Should().Be(environmentName);
     }
 
     [Fact]

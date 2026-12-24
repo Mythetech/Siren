@@ -57,7 +57,7 @@ public class MenuCommandProviderTests : TestContext
         Services.AddSingleton(_installer);
         Services.AddSingleton<PluginMenuItemInvoker>();
         Services.AddSingleton<PluginMenuCallbackRegistry>();
-        Services.AddSingleton(_ => new PluginContext
+        Services.AddSingleton(new PluginContext
         {
             MessageBus = _bus,
             StateStore = new PluginStateStore(pluginState),
