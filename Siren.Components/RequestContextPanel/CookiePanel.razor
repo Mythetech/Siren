@@ -3,6 +3,7 @@
 @using Siren.Components.Http
 @using Siren.Components.Http.Models
 @using Siren.Components.Services
+@using Siren.Components.Editing
 @using System.Text.Json
 @using System.Linq
 @implements IDisposable
@@ -27,7 +28,7 @@
             <MudPaper Elevation="0" Height="100%" Width="100%" Class="d-flex flex-column">
                 <SirenText Typo="Typo.body1" Class="p-1">Response Cookies</SirenText>
                 <div class="flex-grow-1" style="min-height: 0;">
-                    <SirenEditor EditorId="siren-cookie-panel-editor" DocumentId="@Tabs.Active.Id" Text="@GetCookiesJson()" />
+                    <JsonViewer Text="@GetCookiesJson()" />
                 </div>
             </MudPaper>
         </Panel2>

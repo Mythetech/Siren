@@ -43,7 +43,7 @@ public class IndexTests : TestContext
         Services.AddSingleton<PluginLoader>();
         Services.AddSingleton(Substitute.For<IUpdateService>());
         Services.AddLogging();
-        this.AddReadyJsGuards();
+        this.AddEditors();
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.AddMudServicesWithPopover();
     }

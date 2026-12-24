@@ -1,8 +1,8 @@
-﻿@using Microsoft.Extensions.Logging
-@using Siren.Components.Http.Comparison
+﻿@using Siren.Components.Http.Comparison
 @using Siren.Components.Settings
 @using Siren.Components.Http.Models
 @using Siren.Components.Http.Headers
+@using Siren.Components.Editing
 @implements IDisposable
 
 <SirenStack Class="h-100">
@@ -47,7 +47,7 @@
             <SirenIconButton Icon="@SirenIcons.Format" Size="Size.Small" Tooltip="Format"
                              OnClick="@(async () => await FormatDocumentAsync())"/>
             <SirenIconButton Icon="@SirenIcons.Search" Size="Size.Small" Tooltip="Search"
-                             OnClick="@(async () => await OpenSearchAsync())"/>
+                             OnClick="@OpenSearchAsync"/>
         }
         @if (PanelState.View == ResponsePanelViewType.Body)
         {
@@ -59,7 +59,7 @@
     {
         @if (_currentViewType == ResponseViewType.Json)
         {
-            <SirenEditor @ref="_editor" EditorId="siren-response-editor" DocumentId="@Tab.Id" Text="@ResponseText"/>
+            <JsonViewer @ref="_viewer" Text="@ResponseText" Minimap="true"/>
         }
         else if (_currentViewType == ResponseViewType.Text)
         {
@@ -101,9 +101,7 @@
 
     [Inject] SettingsState Settings { get; set; } = default!;
 
-    [Inject] ILogger<ResponsePanel> Logger { get; set; } = default!;
-
-    public SirenEditor _editor { get; set; } = default!;
+    private JsonViewer? _viewer;
 
     private readonly ResponsePanelViewType[] _panelViewTypes = Enum.GetValues<ResponsePanelViewType>();
     private List<HeaderModel> _responseHeaders = new();
@@ -193,19 +191,7 @@
 
     public async Task Copy()
     {
-        string value = ResponseText;
-
-        if (_currentViewType == ResponseViewType.Json && _editor?.Editor != null)
-        {
-            try
-            {
-                value = await _editor.Editor.GetValue() ?? "";
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(ex, "Failed to get response content from editor for copy");
-            }
-        }
+        var value = _currentViewType == ResponseViewType.Json && _viewer != null ? _viewer.CurrentText : ResponseText;
 
         if (!string.IsNullOrWhiteSpace(value))
             await JsApiService.CopyToClipboardAsync(value);
@@ -215,30 +201,10 @@
 
     private async Task FormatDocumentAsync()
     {
-        try
-        {
-            await _editor.ToggleReadonly();
-
-            await _editor.Editor.Trigger("siren-response-editor", "editor.action.formatDocument", "");
-
-            await _editor.ToggleReadonly();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Failed to format response document");
-        }
+        if (_viewer != null && await _viewer.FormatAsync() == FormatOutcome.HasErrors)
+            Snackbar.Add("This response isn't valid JSON, so it can't be formatted", Severity.Warning);
     }
 
-    private async Task OpenSearchAsync()
-    {
-        try
-        {
-            await _editor.Editor.Trigger("siren-response-editor", "actions.find", "");
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Failed to open search dialog");
-        }
-    }
+    private Task OpenSearchAsync() => _viewer?.OpenFindAsync() ?? Task.CompletedTask;
 
 }

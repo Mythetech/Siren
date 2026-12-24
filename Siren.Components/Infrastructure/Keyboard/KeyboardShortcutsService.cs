@@ -1,9 +1,17 @@
 using MudBlazor.Utilities;
+using Mythetech.Framework.Infrastructure.Keyboard;
 
 namespace Siren.Components.Infrastructure.Keyboard
 {
     public static class KeyboardShortcutsService
     {
+        /// <summary>
+        /// The app's shortcuts as an editor takes them, so that it leaves them to the app while it has focus.
+        /// </summary>
+        public static IReadOnlyList<KeyBinding> EditorAppKeys { get; } = GetAllShortcuts()
+            .Select(shortcut => new KeyBinding(shortcut.Key, shortcut.RequiresCtrl || shortcut.RequiresMeta, shortcut.RequiresShift, shortcut.RequiresAlt))
+            .ToList();
+
         public static IReadOnlyList<KeyboardShortcut> GetAllShortcuts()
         {
             return new List<KeyboardShortcut>

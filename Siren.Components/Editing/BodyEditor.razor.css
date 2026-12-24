@@ -1,0 +1,6 @@
+/* The URL field's color for variables, drawn toward the text color so that it reads on light and dark. */
+.body-editor {
+    width: 100%;
+    height: 100%;
+    --mt-editor-token-parameter: color-mix(in srgb, #9C27B0 60%, var(--mud-palette-text-primary));
+}

@@ -1,5 +1,4 @@
-﻿@using Microsoft.Extensions.Logging
-@using Siren.Components.Shared.Notifications
+﻿@using Siren.Components.Shared.Notifications
 @using Siren.Components.RequestContextPanel
 @using Siren.Components.Http
 @using Siren.Components.Http.Models
@@ -9,6 +8,7 @@
 @using Siren.Components.RequestContextPanel.Authentication
 @using Mythetech.Framework.Infrastructure.MessageBus
 @using Siren.Components.Http.Commands
+@using Siren.Components.Editing
 @implements IConsumer<CommitRequestEdits>
 @implements IDisposable
 
@@ -78,8 +78,7 @@
         }
         else if (CurrentBodyType == RequestBodyType.Raw)
         {
-            <SirenEditor @ref="_editor" EditorId="siren-request-editor" ReadOnly="false"
-                         DocumentId="@Tab.Id" Text="@(Tab.Request?.RawBody ?? "")" TextChanged="HandleBodyChanged" />
+            <BodyEditor @ref="_editor" Document="@Bodies.For(Tab)" ContentType="@RawContentType" Schema="@Tab.Request?.BodySchema" />
         }
         else if (CurrentBodyType == RequestBodyType.Binary)
         {
@@ -117,7 +116,7 @@
 
     private HttpRequestMethodDropdown _httpMethodDropdown = default!;
 
-    private SirenEditor? _editor;
+    private BodyEditor? _editor;
 
     private RequestPanelViewType _currentPanelView = RequestPanelViewType.Body;
     private readonly RequestPanelViewType[] _panelViewTypes = Enum.GetValues<RequestPanelViewType>();
@@ -133,7 +132,6 @@
     [Inject]
     public ISnackbar Snackbar { get; set; } = default!;
 
-    [Inject] protected ILogger<RequestPanel> Logger { get; set; } = default!;
 
     [Inject] public IDialogService DialogService { get; set; } = default!;
 
@@ -145,11 +143,15 @@
 
     [Inject] public RequestTabsState Tabs { get; set; } = default!;
 
+    [Inject] private RequestBodyDocuments Bodies { get; set; } = default!;
+
     [Inject] private IMessageBus Bus { get; set; } = default!;
 
     private SirenNetworkRequest Tab => Tabs.Active;
 
     private RequestBodyType CurrentBodyType => Tab.Request?.BodyType ?? RequestBodyType.Raw;
+
+    private string? RawContentType => Tab.Request is { } request ? RawBodyContent.ContentTypeOf(request) : null;
 
     protected override void OnInitialized()
     {
@@ -181,10 +183,15 @@
 
     public Task Consume(CommitRequestEdits message) => InvokeAsync(FlushEditorAsync);
 
-    private Task FlushEditorAsync() => _editor?.FlushAsync() ?? Task.CompletedTask;
+    private async Task FlushEditorAsync()
+    {
+        var tabId = Tab.Id;
 
-    // The editor says which tab the text was typed in, which is not always the tab that is active by now
-    private void HandleBodyChanged(EditorTextChange change) => Tabs.SetRawBody(change.DocumentId, change.Text);
+        if (_editor is not null)
+            await _editor.FlushAsync();
+
+        Bodies.Commit(tabId);
+    }
 
     private void HandleBodyTypeChanged(RequestBodyType newBodyType) => Tabs.SetBodyType(Tab.Id, newBodyType);
 
@@ -251,17 +258,15 @@
 
     public async Task FormatDocumentAsync()
     {
-        try
-        {
-            if (_editor?.Editor != null)
-            {
-                await _editor.Editor.Trigger("messaging-editor", "editor.action.formatDocument", "");
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Error formatting document");
-        }
+        if (_editor is null)
+            return;
+
+        var outcome = await _editor.FormatAsync();
+
+        if (outcome == FormatOutcome.HasErrors)
+            Snackbar.Add("The body can't be formatted until its JSON is valid", Severity.Warning);
+        else if (outcome == FormatOutcome.NotSupported)
+            Snackbar.Add("Only JSON bodies can be formatted", Severity.Info);
     }
 
     public async Task OnSendClicked()
