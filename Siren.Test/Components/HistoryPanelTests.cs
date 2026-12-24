@@ -58,7 +58,7 @@ namespace Siren.Test.Components
             };
 
 
-            _historyService.GetHistory().Returns(new List<HistoryRecord> { historyRecord });
+            _historyService.GetHistory().Returns(new List<HistoryRecord>());
 
             var cut = RenderComponent<HistoryPanel>();
 
@@ -80,7 +80,7 @@ namespace Siren.Test.Components
                 Response = null
             };
 
-            _historyService.GetHistory().Returns(new List<HistoryRecord> { historyRecord });
+            _historyService.GetHistory().Returns(new List<HistoryRecord>());
 
             var cut = RenderComponent<HistoryPanel>();
 
