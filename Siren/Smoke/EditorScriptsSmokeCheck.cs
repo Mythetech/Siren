@@ -6,12 +6,14 @@ namespace Siren.Smoke;
 
 /// <summary>
 /// Passes when Monaco loaded in the WebView, through the "monaco" JS guard that index.html registers after
-/// the editor scripts. A publish that drops a static asset still renders the shell, so without this the
-/// smoke run would pass an app whose request and response editors cannot open.
+/// the editor scripts, and the diff view's module imports. A publish that drops a static asset still renders
+/// the shell, so without this the smoke run would pass an app whose editors or comparisons cannot open.
 /// </summary>
 public sealed class EditorScriptsSmokeCheck(IJsGuardService guards, IJSRuntime js) : ISmokeCheck
 {
     private static readonly TimeSpan GuardTimeout = TimeSpan.FromSeconds(15);
+
+    private const string DiffViewModule = "./_content/Mythetech.Editor/js/mt-editor.js";
 
     public string Name => "siren/editor-scripts";
 
@@ -22,5 +24,14 @@ public sealed class EditorScriptsSmokeCheck(IJsGuardService guards, IJSRuntime j
     {
         if (!await guards.WaitForReadyAsync(js, "monaco", GuardTimeout))
             throw new InvalidOperationException("Monaco did not load in the WebView");
+
+        try
+        {
+            await using var module = await js.InvokeAsync<IJSObjectReference>("import", cancellationToken, DiffViewModule);
+        }
+        catch (JSException ex)
+        {
+            throw new InvalidOperationException("The diff view's module did not load in the WebView", ex);
+        }
     }
 }
