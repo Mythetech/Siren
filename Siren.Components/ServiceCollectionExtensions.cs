@@ -60,6 +60,7 @@ public static class ServiceCollectionExtensions
             return new SettingsState(settingsProvider);
         });
         services.AddSingleton<VariableState>();
+        services.AddSingleton<VariableLookup>();
         services.AddSingleton<RequestTabsState>();
         services.AddSingleton<ResponsePanelState>();
         services.AddSingleton<IResponseComparer, ResponseComparer>();
