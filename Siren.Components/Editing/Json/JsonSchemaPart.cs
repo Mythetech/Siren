@@ -118,7 +118,7 @@ public sealed class JsonSchemaPart
         if (Types.Contains("boolean"))
             values.AddRange([new JsonSchemaValue("true"), new JsonSchemaValue("false")]);
 
-        if (Types.Contains("null"))
+        if (Types.Contains("null") || IsNullable)
             values.Add(new JsonSchemaValue("null"));
 
         return values.DistinctBy(value => value.Json).ToList();
@@ -138,13 +138,17 @@ public sealed class JsonSchemaPart
             else if (Member(part, "items") is not null)
                 types.Add("array");
 
-            // OpenAPI 3.0's way of adding null to a type
-            if (Member(part, "nullable") is { ValueKind: JsonValueKind.True })
-                types.Add("null");
         }
+
+        // It adds null to a type, and says nothing when the type isn't known
+        if (IsNullable && types.Count > 0)
+            types.Add("null");
 
         return types.Distinct().OrderBy(type => type == "null").ToList();
     }
+
+    // OpenAPI 3.0's way of saying a value can be null
+    private bool IsNullable => Named("nullable").Any(value => value.ValueKind == JsonValueKind.True);
 
     private IEnumerable<JsonElement> Named(string keyword) => _parts.Select(part => Member(part, keyword)).OfType<JsonElement>();
 

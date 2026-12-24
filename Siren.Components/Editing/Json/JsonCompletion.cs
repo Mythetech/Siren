@@ -94,10 +94,10 @@ public static class JsonCompletion
 
     private static bool HasChoices(JsonSchemaPart value) => value.Values.Count > 1 && Preset(value) is null;
 
-    // The only value it can have, or the one it has unless told otherwise. A null says little where another type goes too
+    // The only value it can have, or the one it has unless told otherwise. A null says little unless nothing else goes there
     private static string? Preset(JsonSchemaPart value)
         => value.Values is [var first, ..] && (value.Values.Count == 1 || first.Note == "default") && first.Json.Length <= MaxValueLength
-            && (first.Json != "null" || value.Types is [] or ["null"])
+            && (first.Json != "null" || value.Types is ["null"])
             ? first.Json
             : null;
 

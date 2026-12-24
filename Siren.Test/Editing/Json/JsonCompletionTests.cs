@@ -113,6 +113,15 @@ public class JsonCompletionTests
         items["note"].ShouldBe("string or null");
     }
 
+    [Fact(DisplayName = "A value that may be null, of a type that isn't known, is left to fill in")]
+    public void Name_OfNullableUnknown()
+    {
+        var schema = JsonSchema.TryParse("""{ "properties": { "owner": { "nullable": true, "allOf": [ { "$ref": "#/$defs/Gone" } ] } } }""");
+
+        Accept("""{ "|" }""", "owner", schema).ShouldBe("""{ "owner": | }""");
+        Labels("""{ "owner": | }""", schema).ShouldBe(["null"]);
+    }
+
     [Theory(DisplayName = "Choices open the list again once their name is in")]
     [InlineData("status", true)]
     [InlineData("vaccinated", true)]
