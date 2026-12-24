@@ -1,0 +1,137 @@
+using System.Net;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi.Readers;
+using NSubstitute;
+using Shouldly;
+using Siren.Collections;
+using Siren.Components.Editing.Json;
+using Siren.Components.Http.Models;
+
+namespace Siren.Test.Collections;
+
+public class OpenApiBodySchemaTests
+{
+    private const string Pets = """
+        {
+          "openapi": "3.0.3",
+          "info": { "title": "Pets", "version": "1" },
+          "paths": {
+            "/pets": {
+              "get": { "responses": {} },
+              "post": {
+                "requestBody": { "content": {
+                  "application/xml": { "schema": { "type": "string" } },
+                  "application/json": { "schema": { "$ref": "#/components/schemas/Pet" } }
+                } },
+                "responses": {}
+              }
+            },
+            "/pets/bulk": {
+              "post": {
+                "requestBody": { "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Pet" } } } } },
+                "responses": {}
+              }
+            }
+          },
+          "components": { "schemas": {
+            "Pet": {
+              "type": "object",
+              "required": ["name"],
+              "properties": {
+                "id": { "type": "integer", "format": "int64", "readOnly": true },
+                "name": { "type": "string", "example": "Rex" },
+                "status": { "type": "string", "enum": ["available", "sold"], "description": "Where it is" },
+                "owner": { "$ref": "#/components/schemas/Owner" },
+                "mother": { "$ref": "#/components/schemas/Pet" }
+              }
+            },
+            "Owner": { "allOf": [
+              { "$ref": "#/components/schemas/Named" },
+              { "type": "object", "properties": { "phone": { "type": "string", "nullable": true } } }
+            ] },
+            "Named": { "type": "object", "properties": { "fullName": { "type": "string" } } }
+          } }
+        }
+        """;
+
+    private const string Swagger = """
+        {
+          "swagger": "2.0",
+          "info": { "title": "Pets", "version": "1" },
+          "consumes": ["application/json"],
+          "paths": { "/pets": { "post": {
+            "parameters": [ { "in": "body", "name": "body", "schema": { "$ref": "#/definitions/Pet" } } ],
+            "responses": {}
+          } } },
+          "definitions": { "Pet": { "type": "object", "properties": { "name": { "type": "string" } } } }
+        }
+        """;
+
+    private static async Task<List<HttpRequest>> ImportAsync(string spec)
+    {
+        var clients = Substitute.For<IHttpClientFactory>();
+        clients.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(new Respond(spec)));
+        var service = new CollectionsService(NullLogger<CollectionsService>.Instance, clients);
+
+        return (await service.ImportFromOpenApiSpec("https://api.example.com/openapi.json")).Requests;
+    }
+
+    private static JsonSchemaPart Schema(HttpRequest request) => JsonSchema.TryParse(request.BodySchema).ShouldNotBeNull().Root;
+
+    private static string[] Names(JsonSchemaPart part) => [.. part.Properties.Select(p => p.Name)];
+
+    private static OpenApiSchema Component(string name)
+        => new OpenApiStringReader().Read(Pets, out _).Components.Schemas[name];
+
+    [Fact(DisplayName = "An imported request knows its JSON body's schema, through every reference")]
+    public async Task Import_KeepsTheSchema()
+    {
+        var requests = await ImportAsync(Pets);
+        var pet = Schema(requests.Single(r => r.DisplayUri == "/pets" && r.Method == HttpMethod.Post));
+
+        Names(pet).ShouldBe(["name", "status", "owner", "mother"]);
+        pet.Properties.Single(p => p.IsRequired).Name.ShouldBe("name");
+        pet.Property("name").Values.Select(v => v.Json).ShouldBe(["\"Rex\""]);
+        pet.Property("status").Values.Select(v => v.Json).ShouldBe(["\"available\"", "\"sold\""]);
+        pet.Property("status").Description.ShouldBe("Where it is");
+        Names(pet.Property("mother").Property("mother").Property("owner")).ShouldBe(["fullName", "phone"]);
+        pet.Property("owner").Property("phone").Types.ShouldBe(["string", "null"]);
+    }
+
+    [Fact(DisplayName = "A schema that isn't named is kept too, and a request without a body has none")]
+    public async Task Import_InlineAndMissing()
+    {
+        var requests = await ImportAsync(Pets);
+
+        Names(Schema(requests.Single(r => r.DisplayUri == "/pets/bulk")).Item(0)).ShouldContain("status");
+        requests.Single(r => r.Method.Method.Equals("GET", StringComparison.OrdinalIgnoreCase)).BodySchema.ShouldBeNull();
+    }
+
+    [Fact(DisplayName = "A Swagger 2 body has its schema as well")]
+    public async Task Import_Swagger()
+        => Names(Schema((await ImportAsync(Swagger)).ShouldHaveSingleItem())).ShouldBe(["name"]);
+
+    [Fact(DisplayName = "What doesn't fit is left out from the far end")]
+    public void Write_StaysInBudget()
+    {
+        var whole = OpenApiSchemaWriter.Write(Component("Pet"), int.MaxValue)!;
+        var part = OpenApiSchemaWriter.Write(Component("Pet"), whole.Length - 5)!;
+
+        part.Length.ShouldBeLessThanOrEqualTo(whole.Length - 5);
+        var pet = JsonSchema.TryParse(part)!.Root;
+        Names(pet).ShouldContain("status");
+        Names(pet.Property("owner")).ShouldBe(["phone"]);
+        OpenApiSchemaWriter.Write(Component("Pet"), 50).ShouldBeNull();
+    }
+
+    [Fact(DisplayName = "A copy of a request keeps the schema")]
+    public void Copy_KeepsTheSchema()
+        => new HttpRequest { Method = HttpMethod.Post, BodySchema = "{}" }.Copy().BodySchema.ShouldBe("{}");
+
+    private sealed class Respond(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+    }
+}

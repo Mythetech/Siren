@@ -1,6 +1,7 @@
 ﻿using System;
 using LiteDB;
 using Microsoft.Extensions.Logging;
+using Microsoft.OpenApi.Models;
 using Siren.Components.Collections;
 using Siren.Components.Http;
 using Siren.Components.Http.Models;
@@ -9,6 +10,10 @@ namespace Siren.Collections
 {
     public class CollectionsService : ICollectionsService
     {
+        // A collection is stored as one record, which the database limits to 16 MB
+        private const int MaxSchemasLength = 4_000_000;
+        private const int MaxSchemaLength = 64_000;
+
         private readonly ILogger<CollectionsService> _logger;
         private readonly IHttpClientFactory _factory;
 
@@ -163,6 +168,9 @@ namespace Siren.Collections
                 baseUrl += $":{baseUri.Port}";
             }
 
+            var bodies = openApiDocument.Paths.Values.SelectMany(path => path.Operations.Values).Count(operation => OpenApiSchemaWriter.BodySchema(operation) != null);
+            var maxSchemaLength = Math.Min(MaxSchemaLength, MaxSchemasLength / Math.Max(1, bodies));
+
             List<HttpRequest> requests = new();
             // Iterate over the paths in the spec
             foreach (var pathItem in openApiDocument.Paths)
@@ -177,6 +185,7 @@ namespace Siren.Collections
                         Method = new HttpMethod(operation.Key.ToString()),
                         RequestUri = fullUri.ToString(),
                         DisplayUri = pathItem.Key,
+                        BodySchema = ReadBodySchema(operation.Value, maxSchemaLength),
                     };
 
                     // Add the HttpRequest to the collection
@@ -187,6 +196,20 @@ namespace Siren.Collections
             var collection = Collection.Create(specUrl.Replace("http://", "").Replace("https://", ""), requests.ToArray());
 
             return collection;
+        }
+
+        // The request is worth having without it, so a schema that can't be written doesn't stop the import
+        private string? ReadBodySchema(OpenApiOperation operation, int maxLength)
+        {
+            try
+            {
+                return OpenApiSchemaWriter.BodySchema(operation) is { } schema ? OpenApiSchemaWriter.Write(schema, maxLength) : null;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to read the body schema of an imported request");
+                return null;
+            }
         }
     }
 }
