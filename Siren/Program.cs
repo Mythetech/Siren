@@ -163,8 +163,6 @@ namespace Siren
                 .WithSmokeCheck<DatabaseSmokeCheck>()
                 .WithSmokeCheck<EditorScriptsSmokeCheck>();
 
-            services.AddJsGuards();
-
             // Native menu services
             services.AddSingleton<INativeMenuService, NativeMenuService>();
             services.AddSingleton<INativeMenuCommandDispatcher, NativeMenuCommandDispatcher>();
