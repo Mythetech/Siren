@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -18,7 +17,6 @@ public static class OpenApiSchemaWriter
 {
     private const string AnyMediaType = "*/*";
     private const int MaxTextLength = 200;
-    private const string TimeFormat = "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK";
 
     private static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -35,7 +33,7 @@ public static class OpenApiSchemaWriter
     /// Writes the schema in at most <paramref name="maxLength"/> characters. Definitions that don't fit are left out,
     /// the ones furthest from the body first, and null is returned when even the body's own doesn't.
     /// </summary>
-    public static string? Write(OpenApiSchema schema, int maxLength)
+    public static string? Write(OpenApiSchema schema, int maxLength, SpecTimes times)
     {
         var definitions = new JsonObject();
         var referred = new List<OpenApiSchema>();
@@ -88,14 +86,14 @@ public static class OpenApiSchemaWriter
             Set(json, "format", part.Format);
             Set(json, "title", Shorten(part.Title));
             Set(json, "description", Shorten(part.Description));
-            Set(json, "default", ToJson(part.Default));
-            Set(json, "example", ToJson(part.Example));
+            Set(json, "default", ToJson(part.Default, times));
+            Set(json, "example", ToJson(part.Example, times));
 
             if (part.Nullable)
                 json["nullable"] = true;
 
             if (part.Enum is { Count: > 0 })
-                json["enum"] = new JsonArray([.. part.Enum.Select(ToJson)]);
+                json["enum"] = new JsonArray([.. part.Enum.Select(value => ToJson(value, times))]);
 
             // A property only responses carry is no part of a body
             var properties = (part.Properties ?? new Dictionary<string, OpenApiSchema>()).Where(p => p.Value is { ReadOnly: false }).ToList();
@@ -132,21 +130,18 @@ public static class OpenApiSchemaWriter
 
     private static string? Shorten(string? text) => text is { Length: > MaxTextLength } ? $"{text[..MaxTextLength]}…" : text;
 
-    private static JsonNode? ToJson(IOpenApiAny? value)
+    private static JsonNode? ToJson(IOpenApiAny? value, SpecTimes times)
     {
         switch (value)
         {
             case null:
                 return null;
             case OpenApiObject members:
-                return new JsonObject(members.Select(member => KeyValuePair.Create(member.Key, ToJson(member.Value))));
+                return new JsonObject(members.Select(member => KeyValuePair.Create(member.Key, ToJson(member.Value, times))));
             case OpenApiArray items:
-                return new JsonArray([.. items.Select(ToJson)]);
-            // The library would write every time with seven decimals and a numeric offset
+                return new JsonArray([.. items.Select(item => ToJson(item, times))]);
             case OpenApiDateTime { Value: var time }:
-                return time.Offset == TimeSpan.Zero
-                    ? time.UtcDateTime.ToString(TimeFormat, CultureInfo.InvariantCulture)
-                    : time.ToString(TimeFormat, CultureInfo.InvariantCulture);
+                return times.Text(time);
         }
 
         using var text = new StringWriter();

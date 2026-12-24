@@ -171,6 +171,8 @@ namespace Siren.Collections
             var bodies = openApiDocument.Paths.Values.SelectMany(path => path.Operations.Values).Count(operation => OpenApiSchemaWriter.BodySchema(operation) != null);
             var maxSchemaLength = Math.Min(MaxSchemaLength, MaxSchemasLength / Math.Max(1, bodies));
 
+            var times = new SpecTimes(spec);
+
             List<HttpRequest> requests = new();
             // Iterate over the paths in the spec
             foreach (var pathItem in openApiDocument.Paths)
@@ -185,7 +187,7 @@ namespace Siren.Collections
                         Method = new HttpMethod(operation.Key.ToString()),
                         RequestUri = fullUri.ToString(),
                         DisplayUri = pathItem.Key,
-                        BodySchema = ReadBodySchema(operation.Value, maxSchemaLength),
+                        BodySchema = ReadBodySchema(operation.Value, maxSchemaLength, times),
                     };
 
                     // Add the HttpRequest to the collection
@@ -199,11 +201,11 @@ namespace Siren.Collections
         }
 
         // The request is worth having without it, so a schema that can't be written doesn't stop the import
-        private string? ReadBodySchema(OpenApiOperation operation, int maxLength)
+        private string? ReadBodySchema(OpenApiOperation operation, int maxLength, SpecTimes times)
         {
             try
             {
-                return OpenApiSchemaWriter.BodySchema(operation) is { } schema ? OpenApiSchemaWriter.Write(schema, maxLength) : null;
+                return OpenApiSchemaWriter.BodySchema(operation) is { } schema ? OpenApiSchemaWriter.Write(schema, maxLength, times) : null;
             }
             catch (Exception ex)
             {

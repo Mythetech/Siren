@@ -88,7 +88,14 @@ public class OpenApiBodySchemaTests
                       properties:
                         nothing:
                         placed: { type: string, format: date-time, example: '2024-05-01T10:00:00Z' }
-                        shipped: { type: string, format: date-time, example: '2024-05-01T10:00:00.25+02:00' }
+                        shipped: { type: string, format: date-time, example: '2024-05-01T11:00:00.25+02:00' }
+                        local: { type: string, format: date-time, example: '2024-05-01T12:00:00' }
+                        plain:
+                          type: string
+                          format: date-time
+                          example: 2024-05-01T13:00:00.000Z
+                        utc: { type: string, format: date-time, example: '2024-05-01T14:00:00+00:00' }
+                        nested: { type: object, example: { at: '2024-05-01 15:00' } }
               responses: {}
         """;
 
@@ -142,26 +149,31 @@ public class OpenApiBodySchemaTests
         var requests = await ImportAsync(Gaps);
 
         requests.Single(r => r.DisplayUri == "/empty").BodySchema.ShouldBeNull();
-        Names(Schema(requests.Single(r => r.DisplayUri == "/orders"))).ShouldBe(["placed", "shipped"]);
+        Names(Schema(requests.Single(r => r.DisplayUri == "/orders"))).ShouldBe(["placed", "shipped", "local", "plain", "utc", "nested"]);
     }
 
     [Theory(DisplayName = "An example that is a time is kept as it is written")]
     [InlineData("placed", "\"2024-05-01T10:00:00Z\"")]
-    [InlineData("shipped", "\"2024-05-01T10:00:00.25+02:00\"")]
+    [InlineData("shipped", "\"2024-05-01T11:00:00.25+02:00\"")]
+    [InlineData("local", "\"2024-05-01T12:00:00\"")]
+    [InlineData("plain", "\"2024-05-01T13:00:00.000Z\"")]
+    [InlineData("utc", "\"2024-05-01T14:00:00+00:00\"")]
+    [InlineData("nested", "{\"at\":\"2024-05-01 15:00\"}")]
     public async Task Import_Times(string name, string expected)
         => Schema((await ImportAsync(Gaps)).Single(r => r.DisplayUri == "/orders")).Property(name).Values.Select(v => v.Json).ShouldBe([expected]);
 
     [Fact(DisplayName = "What doesn't fit is left out from the far end")]
     public void Write_StaysInBudget()
     {
-        var whole = OpenApiSchemaWriter.Write(Component("Pet"), int.MaxValue)!;
-        var part = OpenApiSchemaWriter.Write(Component("Pet"), whole.Length - 5)!;
+        var times = new SpecTimes(Pets);
+        var whole = OpenApiSchemaWriter.Write(Component("Pet"), int.MaxValue, times)!;
+        var part = OpenApiSchemaWriter.Write(Component("Pet"), whole.Length - 5, times)!;
 
         part.Length.ShouldBeLessThanOrEqualTo(whole.Length - 5);
         var pet = JsonSchema.TryParse(part)!.Root;
         Names(pet).ShouldContain("status");
         Names(pet.Property("owner")).ShouldBe(["phone"]);
-        OpenApiSchemaWriter.Write(Component("Pet"), 50).ShouldBeNull();
+        OpenApiSchemaWriter.Write(Component("Pet"), 50, times).ShouldBeNull();
     }
 
     [Fact(DisplayName = "A copy of a request keeps the schema")]
