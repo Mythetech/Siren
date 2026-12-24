@@ -21,30 +21,40 @@
     <PanelNavContent>
         <ContextPanelItem Id="@SirenPanels.History" Title="History" Icon="@SirenIcons.History">
             <PanelContent>
-                <HistoryPanel IsDarkMode="@IsDarkMode" />
+                <SirenErrorBoundary>
+                    <HistoryPanel IsDarkMode="@IsDarkMode" />
+                </SirenErrorBoundary>
             </PanelContent>
         </ContextPanelItem>
         <ContextPanelItem Id="@SirenPanels.Collections" Title="Collections" Icon="@SirenIcons.Collections">
             <PanelContent>
-                <CollectionsPanel />
+                <SirenErrorBoundary>
+                    <CollectionsPanel />
+                </SirenErrorBoundary>
             </PanelContent>
         </ContextPanelItem>
         <ContextPanelItem Id="@SirenPanels.Variables" Title="Variables" Icon="@SirenIcons.Variables">
             <PanelContent>
-                <VariablesPanel />
+                <SirenErrorBoundary>
+                    <VariablesPanel />
+                </SirenErrorBoundary>
             </PanelContent>
         </ContextPanelItem>
         <ContextPanelItem Id="@SirenPanels.MockServer" Title="Mock Server" Icon="@SirenIcons.MockServer"
                           RoutePrefix="/mock-server" ActiveRouteClass="siren-page-active">
             <PanelContent>
-                <MockServerPanel />
+                <SirenErrorBoundary>
+                    <MockServerPanel />
+                </SirenErrorBoundary>
             </PanelContent>
         </ContextPanelItem>
         @if (SessionStatsSettings.ShowSessionStats)
         {
             <ContextPanelItem Id="@SirenPanels.SessionStats" Title="Session Stats" Icon="@SirenIcons.Stats">
                 <PanelContent>
-                    <SessionStatsPanel />
+                    <SirenErrorBoundary>
+                        <SessionStatsPanel />
+                    </SirenErrorBoundary>
                 </PanelContent>
             </ContextPanelItem>
         }

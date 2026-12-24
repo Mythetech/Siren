@@ -33,7 +33,9 @@
                 </FirstPanel>
                 <SecondPanel>
                     <MudPaper Height="100%" Elevation="0" Width="100%">
-                        <ResponsePanel />
+                        <SirenErrorBoundary>
+                            <ResponsePanel />
+                        </SirenErrorBoundary>
                     </MudPaper>
                 </SecondPanel>
             </MudSplitPanel>

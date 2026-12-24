@@ -1,0 +1,16 @@
+@inherits ErrorBoundary
+
+@if (CurrentException is null)
+{
+    @ChildContent
+}
+else
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="ma-2 d-inline-flex" role="alert">
+        <SirenStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mud-text-primary">
+            <span>Something went wrong, so this part of Siren can't be shown.</span>
+            <MtButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" Class="my-n2 flex-shrink-0"
+                      StartIcon="@SirenIcons.Refresh" OnClick="Recover">Try again</MtButton>
+        </SirenStack>
+    </MudAlert>
+}

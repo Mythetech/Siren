@@ -107,4 +107,17 @@ public class IndexTests : TestContext
 
         FocusCalls.ShouldBe(before);
     }
+
+    [Fact(DisplayName = "A response that can't be shown leaves the request on screen, ready to send")]
+    public async Task ThrowingResponsePanel_LeavesTheRequestUsable()
+    {
+        ComponentFactories.Add<ResponsePanel, AlwaysThrows>();
+        _sender.SendAsync(_tabs.Active.Id).Returns(SendOutcome.Completed);
+
+        var cut = RenderComponent<Siren.Components.Index>();
+
+        cut.FindComponents<MudAlert>().Count.ShouldBe(1);
+        await cut.Find(".send-request-button").ClickAsync(new MouseEventArgs());
+        await _sender.Received(1).SendAsync(_tabs.Active.Id);
+    }
 }
