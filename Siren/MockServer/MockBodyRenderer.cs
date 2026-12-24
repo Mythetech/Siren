@@ -15,8 +15,7 @@ public class MockBodyRenderer(
 {
     public async Task<string> RenderAsync(string body)
     {
-        // A mock has no request to take an environment from, so without an active one it still gets Global's
-        var environment = string.IsNullOrEmpty(app.ActiveEnvironment) ? VariableGroups.SystemGroup : app.ActiveEnvironment;
+        var environment = string.IsNullOrEmpty(app.ActiveEnvironment) ? VariableScope.MockFallback : app.ActiveEnvironment;
         var result = await variables.SubstituteVariablesAsync(body, environment);
 
         if (result.HasErrors)

@@ -1,10 +1,15 @@
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using Mythetech.Framework.Infrastructure.MessageBus;
+using NSubstitute;
 using Shouldly;
 using Siren.Components;
 using Siren.Components.Collections;
+using Siren.Components.Http;
+using Siren.Components.Http.Commands;
 using Siren.Components.Http.Models;
+using Siren.Components.MockServer;
 using Siren.Components.Shared;
 using Siren.Test.Infrastructure;
 
@@ -13,11 +18,16 @@ namespace Siren.Test.Components;
 public class CollectionsPanelTests : TestContext
 {
     private readonly FakeCollectionsService _collections = new();
+    private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
+    private readonly RequestTabsState _tabs;
 
     public CollectionsPanelTests()
     {
         Services.AddSingleton<ICollectionsService>(_collections);
-        this.AddRequestTabs();
+        _tabs = this.AddRequestTabs();
+        Services.AddSingleton(_bus);
+        Services.AddSingleton(Substitute.For<IJsApiService>());
+        Services.AddSingleton(new MockServerState(Substitute.For<IMockServerService>()));
         Services.AddLogging();
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.AddMudServicesWithPopover();
@@ -72,6 +82,25 @@ public class CollectionsPanelTests : TestContext
         _collections.GetCollections().Count.ShouldBe(1);
         cut.WaitForAssertion(() => cut.FindComponents<CollectionCard>().Count.ShouldBe(1));
         Services.GetRequiredService<ISnackbar>().ShownSnackbars.Count().ShouldBe(1);
+    }
+
+    [Fact(DisplayName = "Adding the current request adds the body as it is typed now")]
+    public async Task AddCurrentRequest_CommitsTheBodyFirst()
+    {
+        var collection = _collections.CreateCollection("Shop", null);
+        var typed = _tabs.Active;
+        _bus.PublishAsync(Arg.Any<CommitRequestEdits>()).Returns(Task.CompletedTask).AndDoes(_ =>
+        {
+            (collection.Requests ?? []).ShouldBeEmpty();
+            _tabs.SetRawBody(typed.Id, typed.Request!, "typed");
+        });
+        var cut = RenderLoadedPanel();
+        await cut.InvokeAsync(() => cut.FindComponent<CollectionCard>().Instance.CollectionCardClicked.InvokeAsync(collection));
+
+        var details = cut.FindComponent<CollectionsDetailPanel>();
+        await cut.InvokeAsync(() => details.Instance.AddActiveRequestToCollection.InvokeAsync(collection.Id));
+
+        collection.Requests.ShouldNotBeNull().ShouldHaveSingleItem().RawBody.ShouldBe("typed");
     }
 
     [Fact(DisplayName = "A closed panel stops listening for collection changes")]

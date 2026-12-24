@@ -6,7 +6,7 @@ namespace Siren.Components.Editing;
 /// <summary>
 /// Colors, completes, explains and checks the <c>{{variables}}</c> in a text of any language.
 /// </summary>
-public sealed class VariableLanguage(VariableLookup variables) : ISemanticTokensProvider, IDiagnosticsProvider, IHoverProvider
+public sealed class VariableLanguage(VariableLookup variables, string? fallbackEnvironment = null) : ISemanticTokensProvider, IDiagnosticsProvider, IHoverProvider
 {
     /// <summary>
     /// The kind variables are colored as. The body editor's CSS gives it Siren's color for variables.
@@ -30,7 +30,7 @@ public sealed class VariableLanguage(VariableLookup variables) : ISemanticTokens
         foreach (var reference in VariableReferences.Find(request.Snapshot.Text))
         {
             if (request.Position >= reference.Start && request.Position < reference.End)
-                return ValueTask.FromResult<HoverContent?>(Explain(variables.Find(reference.Name)));
+                return ValueTask.FromResult<HoverContent?>(Explain(variables.Find(reference.Name, fallbackEnvironment)));
         }
 
         return ValueTask.FromResult<HoverContent?>(null);
@@ -48,7 +48,7 @@ public sealed class VariableLanguage(VariableLookup variables) : ISemanticTokens
     {
         if (OpenBraces(text, position) is not { } name)
         {
-            return [.. variables.All().Select(v => new CompletionItem(Braced(v.Name), CompletionItemKind.Variable, Note(v),
+            return [.. variables.All(fallbackEnvironment).Select(v => new CompletionItem(Braced(v.Name), CompletionItemKind.Variable, Note(v),
                 FilterText: v.Name, SortText: SortText(v), Range: new CompletionRange(WordStart(text, position), position)))];
         }
 
@@ -59,16 +59,16 @@ public sealed class VariableLanguage(VariableLookup variables) : ISemanticTokens
         for (var brace = 0; brace < 2 && end < text.Length && text[end] == '}'; brace++)
             end++;
 
-        return [.. variables.All().Select(v => new CompletionItem(v.Name, CompletionItemKind.Variable, Note(v),
+        return [.. variables.All(fallbackEnvironment).Select(v => new CompletionItem(v.Name, CompletionItemKind.Variable, Note(v),
             InsertText: v.Name + "}}", SortText: SortText(v), Range: new CompletionRange(name, end)))];
     }
 
-    private Diagnostic? Check(VariableReference reference) => variables.Find(reference.Name).Outcome switch
+    private Diagnostic? Check(VariableReference reference) => variables.Find(reference.Name, fallbackEnvironment).Outcome switch
     {
         VariableOutcome.NotDefined when reference.Name.StartsWith('$') => new Diagnostic(reference.Start, reference.End,
             DiagnosticSeverity.Warning, $"{reference.Name} isn't one of the values Siren can make"),
         VariableOutcome.NotDefined => new Diagnostic(reference.Start, reference.End,
-            DiagnosticSeverity.Warning, $"{reference.Name} isn't defined in {variables.Environment}"),
+            DiagnosticSeverity.Warning, $"{reference.Name} isn't defined in {variables.EnvironmentOr(fallbackEnvironment)}"),
         VariableOutcome.NoEnvironment => new Diagnostic(reference.Start, reference.End,
             DiagnosticSeverity.Information, "No environment is active, so this is sent as it is written"),
         _ => null

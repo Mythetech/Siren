@@ -278,7 +278,7 @@ public class RequestTabsStateTests
             case nameof(RequestTabsState.SetUri): state.SetUri(id, "https://api.example.com/changed"); break;
             case nameof(RequestTabsState.SetMethod): state.SetMethod(id, HttpMethod.Delete); break;
             case nameof(RequestTabsState.SetBodyType): state.SetBodyType(id, RequestBodyType.FormData); break;
-            case nameof(RequestTabsState.SetRawBody): state.SetRawBody(id, """{"changed":true}"""); break;
+            case nameof(RequestTabsState.SetRawBody): state.SetRawBody(id, state.Tabs.FirstOrDefault(tab => tab.Id == id)?.Request!, """{"changed":true}"""); break;
             case nameof(RequestTabsState.SetHeaders): state.SetHeaders(id, [new("Accept", "text/plain")]); break;
             case nameof(RequestTabsState.SetFormData): state.SetFormData(id, new Dictionary<string, string> { ["name"] = "Ada" }); break;
             case nameof(RequestTabsState.SetAttachments): state.SetAttachments(id, [Attachment]); break;
@@ -333,7 +333,7 @@ public class RequestTabsStateTests
         state.SetUri(id, "https://api.example.com/changed");
         state.SetMethod(id, HttpMethod.Delete);
         state.SetBodyType(id, RequestBodyType.Raw);
-        state.SetRawBody(id, """{"changed":true}""");
+        state.SetRawBody(id, state.Active.Request!, """{"changed":true}""");
         state.SetHeaders(id, [new("Accept", "text/plain")]);
         state.SetFormData(id, new Dictionary<string, string> { ["name"] = "Ada" });
         state.SetAttachments(id, [Attachment]);

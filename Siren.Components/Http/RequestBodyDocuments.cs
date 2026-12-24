@@ -13,7 +13,7 @@ public sealed class RequestBodyDocuments : IAsyncDisposable, IDisposable
     private readonly RequestTabsState _tabs;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, OpenBody> _open = [];
-    private readonly List<Task> _following = [];
+    private readonly List<Task> _running = [];
 
     public RequestBodyDocuments(RequestTabsState tabs)
     {
@@ -34,12 +34,11 @@ public sealed class RequestBodyDocuments : IAsyncDisposable, IDisposable
                 if (ReferenceEquals(open.Request, request))
                     return open.Document;
 
-                open.Document.Dispose();
+                Run(open.Document.CloseAsync());
             }
 
             open = _open[tab.Id] = new OpenBody(tab.Id, request);
-            _following.RemoveAll(task => task.IsCompleted);
-            _following.Add(FollowAsync(open));
+            Run(FollowAsync(open));
             return open.Document;
         }
     }
@@ -55,6 +54,13 @@ public sealed class RequestBodyDocuments : IAsyncDisposable, IDisposable
 
         if (open is not null)
             Store(open);
+    }
+
+    // Kept so that disposing can wait for it
+    private void Run(Task task)
+    {
+        _running.RemoveAll(t => t.IsCompleted);
+        _running.Add(task);
     }
 
     private async Task FollowAsync(OpenBody open)
@@ -93,7 +99,7 @@ public sealed class RequestBodyDocuments : IAsyncDisposable, IDisposable
             foreach (var open in _open.Values.Where(open => !tabs.Contains(open.TabId)).ToList())
             {
                 _open.Remove(open.TabId);
-                open.Document.Dispose();
+                Run(open.Document.CloseAsync());
             }
         }
     }
@@ -113,13 +119,19 @@ public sealed class RequestBodyDocuments : IAsyncDisposable, IDisposable
 
     public async ValueTask DisposeAsync()
     {
-        Dispose();
+        _tabs.TabsChanged -= CloseOldDocuments;
 
-        Task[] following;
+        Task[] running;
         lock (_gate)
-            following = [.. _following];
+        {
+            foreach (var open in _open.Values)
+                Run(open.Document.CloseAsync());
 
-        await Task.WhenAll(following);
+            _open.Clear();
+            running = [.. _running];
+        }
+
+        await Task.WhenAll(running);
     }
 
     private sealed class OpenBody(Guid tabId, HttpRequest request)

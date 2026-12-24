@@ -92,6 +92,24 @@ public class MockServerEditTests : TestContext
         saved.ShouldBe("users");
     }
 
+    [Fact(DisplayName = "Deleting an endpoint closes its document and leaves the others as they are")]
+    public async Task Delete_ClosesOnlyItsDocument()
+    {
+        var cut = Render();
+        Type(cut, "users");
+        var users = Editor(cut).Document.ShouldNotBeNull();
+        await cut.FindAll(".endpoint-item")[1].ClickAsync(new MouseEventArgs());
+        Type(cut, "orders");
+        var orders = Editor(cut).Document.ShouldNotBeNull();
+
+        await cut.FindAll(".endpoint-item")[0].QuerySelector("button").ShouldNotBeNull().ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => users.IsClosed.ShouldBeTrue());
+        Editor(cut).Document.ShouldBeSameAs(orders);
+        orders.Text.ShouldBe("orders");
+        orders.IsClosed.ShouldBeFalse();
+    }
+
     [Fact(DisplayName = "An endpoint has its own document, in the language of its content type")]
     public async Task Endpoint_HasItsOwnDocument()
     {

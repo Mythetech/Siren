@@ -38,12 +38,13 @@ public partial class JsonViewer : IAsyncDisposable
     }
 
     // Not before the render that gives the editor its new document, or it would show the old one closing
-    protected override void OnAfterRender(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        foreach (var document in _retired)
-            document.Dispose();
-
+        EditorDocument[] retired = [.. _retired];
         _retired.Clear();
+
+        foreach (var document in retired)
+            await document.CloseAsync();
     }
 
     /// <summary>
@@ -57,10 +58,11 @@ public partial class JsonViewer : IAsyncDisposable
     {
         var document = _document;
         var snapshot = document.Snapshot();
+        var disposing = _disposing.Token;
 
         try
         {
-            var edits = await TemplatedJsonLanguage.Instance.FormatAsync(snapshot, _disposing.Token);
+            var edits = await TemplatedJsonLanguage.Instance.FormatAsync(snapshot, disposing);
             if (edits is [var whole])
             {
                 if (!document.IsClosed)
@@ -69,7 +71,7 @@ public partial class JsonViewer : IAsyncDisposable
                 return FormatOutcome.Formatted;
             }
 
-            var errors = await TemplatedJsonLanguage.Instance.GetDiagnosticsAsync(snapshot, _disposing.Token);
+            var errors = await TemplatedJsonLanguage.Instance.GetDiagnosticsAsync(snapshot, disposing);
             return errors.Count == 0 ? FormatOutcome.Formatted : FormatOutcome.HasErrors;
         }
         catch (OperationCanceledException)
@@ -82,6 +84,8 @@ public partial class JsonViewer : IAsyncDisposable
     {
         await _disposing.CancelAsync();
         _disposing.Dispose();
-        _document?.Dispose();
+
+        if (_document is not null)
+            await _document.CloseAsync();
     }
 }

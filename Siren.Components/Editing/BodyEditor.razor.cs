@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Logging;
 using Mythetech.Editor;
 using Mythetech.Editor.Core;
 using Siren.Components.Variables;
@@ -42,9 +43,16 @@ public partial class BodyEditor : IAsyncDisposable
 
     [Parameter] public bool WordWrap { get; set; }
 
+    /// <summary>
+    /// The environment that fills the body's variables while none is active. Without one they are sent as they are.
+    /// </summary>
+    [Parameter] public string? FallbackEnvironment { get; set; }
+
     [Inject] private VariableLookup Variables { get; set; } = default!;
 
     [Inject] private TimeProvider Time { get; set; } = default!;
+
+    [Inject] private ILogger<BodyEditor> Logger { get; set; } = default!;
 
     protected override void OnInitialized() => Variables.Changed += HandleVariablesChanged;
 
@@ -55,7 +63,7 @@ public partial class BodyEditor : IAsyncDisposable
         if (_language?.Kind != BodyLanguage.KindOf(ContentType) || _schema != Schema)
         {
             _schema = Schema;
-            _language = new BodyLanguage(ContentType, Schema, new VariableLanguage(Variables));
+            _language = new BodyLanguage(ContentType, Schema, new VariableLanguage(Variables, FallbackEnvironment));
             _watchAgain = true;
         }
 
@@ -93,8 +101,9 @@ public partial class BodyEditor : IAsyncDisposable
         if (_editor is null || _language.Kind != EditorLanguage.Json)
             return FormatOutcome.NotSupported;
 
+        var (document, language) = (Document, _language);
         await _editor.FormatAsync();
-        var errors = await _language.CheckSyntaxAsync(Document.Snapshot(), CancellationToken.None);
+        var errors = await language.CheckSyntaxAsync(document.Snapshot(), CancellationToken.None);
         return errors.Count == 0 ? FormatOutcome.Formatted : FormatOutcome.HasErrors;
     }
 
@@ -103,8 +112,21 @@ public partial class BodyEditor : IAsyncDisposable
     {
         await earlier;
         await Task.WhenAll(
-            SemanticTokensRunner.RunAsync(document, language, TokensDelay, Time, cancellationToken),
-            DiagnosticsRunner.RunAsync(document, language, DiagnosticsSource, DiagnosticsDelay, Time, cancellationToken));
+            LogFailureAsync(SemanticTokensRunner.RunAsync(document, language, TokensDelay, Time, cancellationToken)),
+            LogFailureAsync(DiagnosticsRunner.RunAsync(document, language, DiagnosticsSource, DiagnosticsDelay, Time, cancellationToken)));
+    }
+
+    // A failure ends with its document instead of keeping every later one from being watched
+    private async Task LogFailureAsync(Task watching)
+    {
+        try
+        {
+            await watching;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to color or check a body");
+        }
     }
 
     private void HandleVariablesChanged()

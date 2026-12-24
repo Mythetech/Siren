@@ -6,6 +6,11 @@ namespace Siren.Components.Variables;
 public static class VariableScope
 {
     /// <summary>
+    /// The environment a mock response is filled in from while none is active.
+    /// </summary>
+    public static string MockFallback => VariableGroups.SystemGroup;
+
+    /// <summary>
     /// The variables by name, ignoring case, with the environment's own ahead of Global's. Empty without an environment.
     /// </summary>
     public static IReadOnlyDictionary<string, Variable> For(IEnumerable<Variable> variables, string? environment)

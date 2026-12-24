@@ -8,7 +8,8 @@
 @using Siren.Components.Editing
 @using Microsoft.JSInterop
 @using Mythetech.Editor.Core
-@implements IDisposable
+@using Siren.Components.Variables
+@implements IAsyncDisposable
 
 @if (_configuration == null)
 {
@@ -110,7 +111,7 @@ else
                                                 }
                                                 <SirenIconButton Icon="@SirenIcons.Delete" Color="Color.Error" Size="Size.Small"
                                                                  Class="hover-visible" Tooltip="Delete Endpoint"
-                                                                 OnClick="@(() => DeleteEndpoint(endpoint))" OnClick:stopPropagation="true" />
+                                                                 OnClick="@(() => DeleteEndpointAsync(endpoint))" OnClick:stopPropagation="true" />
                                             </SirenStack>
                                         </div>
                                     }
@@ -180,7 +181,8 @@ else
                                         </div>
                                         <div class="mock-editor-body-container">
                                             <BodyEditor @ref="_editor" Document="@BodyDocument(_selectedEndpoint)"
-                                                        ContentType="@_selectedContentType" WordWrap="true" />
+                                                        ContentType="@_selectedContentType" WordWrap="true"
+                                                        FallbackEnvironment="@VariableScope.MockFallback" />
                                         </div>
                                     </div>
                                 }
@@ -407,14 +409,11 @@ else
         }
     }
 
-    private void DeleteEndpoint(MockEndpoint endpoint)
+    private async Task DeleteEndpointAsync(MockEndpoint endpoint)
     {
         if (_configuration == null) return;
 
         _configuration.Endpoints.Remove(endpoint);
-
-        if (_bodies.Remove(endpoint.Id, out var document))
-            document.Dispose();
 
         if (_selectedEndpoint == endpoint)
         {
@@ -424,6 +423,9 @@ else
                 UpdateContentTypeFromEndpoint();
             }
         }
+
+        if (_bodies.Remove(endpoint.Id, out var document))
+            await document.CloseAsync();
     }
 
     private async Task CopyToClipboard(string text)
@@ -441,12 +443,12 @@ else
         return $"width: calc(100% - {drawerWidth})";
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         MockServerState.StateChanged -= OnStateChanged;
         AppState.OnAppStateChanged -= OnAppStateChanged;
 
         foreach (var document in _bodies.Values)
-            document.Dispose();
+            await document.CloseAsync();
     }
 }

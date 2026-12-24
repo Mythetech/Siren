@@ -2,6 +2,7 @@ using Mythetech.Editor;
 using Mythetech.Editor.Core;
 using Shouldly;
 using Siren.Components.Editing;
+using Siren.Components.Variables;
 using Siren.Test.Editing.Json;
 
 namespace Siren.Test.Editing;
@@ -12,8 +13,8 @@ public class BodyLanguageTests
 
     private readonly VariableFixture _variables = new();
 
-    private BodyLanguage Language(string? contentType = "application/json", string? schema = Schema)
-        => new(contentType, schema, new VariableLanguage(_variables.Lookup));
+    private BodyLanguage Language(string? contentType = "application/json", string? schema = Schema, string? fallback = null)
+        => new(contentType, schema, new VariableLanguage(_variables.Lookup, fallback));
 
     private static DocumentSnapshot Snapshot(string text) => new(Guid.NewGuid(), text, 0);
 
@@ -22,6 +23,13 @@ public class BodyLanguageTests
         var (text, position) = Caret.Parse(marked);
         var trigger = typed is { } character ? new CompletionTrigger(CompletionTriggerKind.Character, character) : new CompletionTrigger(CompletionTriggerKind.Invoked);
         return (await Language(contentType).GetCompletionsAsync(new CompletionRequest(Snapshot(text), position, trigger), default)).Items;
+    }
+
+    private async Task<string[]> LabelsWithoutSchemaAsync(string marked)
+    {
+        var (text, position) = Caret.Parse(marked);
+        var request = new CompletionRequest(Snapshot(text), position, new CompletionTrigger(CompletionTriggerKind.Character, '"'));
+        return [.. (await Language(schema: null).GetCompletionsAsync(request, default)).Items.Select(item => item.InsertText ?? item.Label)];
     }
 
     private async Task<string> AcceptAsync(string marked, string label)
@@ -43,6 +51,7 @@ public class BodyLanguageTests
     [InlineData("text/html", EditorLanguage.Html)]
     [InlineData("application/xhtml+xml", EditorLanguage.Html)]
     [InlineData("text/plain", EditorLanguage.PlainText)]
+    [InlineData("application/x-ndjson", EditorLanguage.PlainText)]
     public void Kind_FollowsTheContentType(string? contentType, EditorLanguage expected)
         => BodyLanguage.KindOf(contentType).ShouldBe(expected);
 
@@ -85,6 +94,21 @@ public class BodyLanguageTests
     [InlineData("text/plain")]
     public async Task Variables_InAnyLanguage(string contentType)
         => (await CompleteAsync("<a>{{|", contentType)).Select(item => item.Label).ShouldContain("host");
+
+    [Theory(DisplayName = "A variable in place of a value is offered to the same property elsewhere, as it is written")]
+    [InlineData("""[{ "id": {{host}} }, { "id": | }]""", "{{host}}")]
+    [InlineData("""[{ "id": {{major}}.{{minor}} }, { "id": | }]""", "{{major}}.{{minor}}")]
+    public async Task StandIn_IsOfferedAsWritten(string marked, string expected)
+        => (await LabelsWithoutSchemaAsync(marked)).ShouldBe([expected]);
+
+    [Theory(DisplayName = "A variable without quotes is offered neither inside quotes nor as a name")]
+    [InlineData("""[{ "id": {{host}} }, { "id": "|" }]""")]
+    [InlineData("""[{ {{host}}: 1 }, { "|" }]""")]
+    public async Task StandIn_IsNotOffered(string marked) => (await LabelsWithoutSchemaAsync(marked)).ShouldBeEmpty();
+
+    [Fact(DisplayName = "Nothing of the schema's is offered inside a variable")]
+    public async Task InsideStandIn_OffersNoValues()
+        => (await CompleteAsync("""{ "status": {{$secret:ke|y}} }""")).ShouldAllBe(item => item.Kind == CompletionItemKind.Variable);
 
     [Fact(DisplayName = "The value of a secret is never shown")]
     public async Task Secrets_AreMasked()
@@ -129,6 +153,26 @@ public class BodyLanguageTests
 
         (await CheckAsync("""{ "a": "{{host}}" }""")).ShouldHaveSingleItem().Severity.ShouldBe(DiagnosticSeverity.Information);
     }
+
+    [Fact(DisplayName = "Without an active environment a fallback decides, when the text has one")]
+    public async Task NoEnvironment_Fallback()
+    {
+        _variables.App.ActiveEnvironment = null;
+        var language = Language(fallback: VariableGroups.SystemGroup);
+
+        var found = (await language.GetDiagnosticsAsync(Snapshot("""{ "a": "{{region}}{{host}}" }"""), default)).ShouldHaveSingleItem();
+        found.Severity.ShouldBe(DiagnosticSeverity.Warning);
+        found.Message.ShouldBe("host isn't defined in Global");
+
+        var request = new CompletionRequest(Snapshot("{{"), 2, new CompletionTrigger(CompletionTriggerKind.Invoked));
+        var offered = (await language.GetCompletionsAsync(request, default)).Items.Select(item => item.Label).ToList();
+        offered.ShouldContain("region");
+        offered.ShouldNotContain("host");
+    }
+
+    [Fact(DisplayName = "An active environment wins over the fallback")]
+    public async Task Environment_WinsOverTheFallback()
+        => (await Language(fallback: VariableGroups.SystemGroup).GetDiagnosticsAsync(Snapshot("""{ "a": "{{host}}" }"""), default)).ShouldBeEmpty();
 
     [Fact(DisplayName = "A variable in place of a value is no error, and an error after it is found where it is")]
     public async Task Errors_KeepTheirPlace()

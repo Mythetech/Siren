@@ -93,7 +93,7 @@ public class RequestPanelTests : TestContext
     [Fact(DisplayName = "Typing in the URL field leaves the body editor's document alone")]
     public async Task TypingUrl_KeepsTheBodyDocument()
     {
-        _tabs.SetRawBody(_tabs.Active.Id, """{"name":"Ada"}""");
+        _tabs.ReplaceRequest(_tabs.Active.Id, new HttpRequest { RawBody = """{"name":"Ada"}""" });
         var cut = RenderComponent<RequestPanel>();
         var document = Editor(cut).Document;
 
@@ -155,6 +155,18 @@ public class RequestPanelTests : TestContext
         await _commitConsumer.ShouldNotBeNull().Consume(new CommitRequestEdits());
 
         _tabs.Active.Request.ShouldNotBeNull().RawBody.ShouldBe("typed");
+    }
+
+    [Fact(DisplayName = "Formatting does nothing while the body is not on screen")]
+    public async Task Format_WithoutTheBodyOnScreen_DoesNothing()
+    {
+        var cut = RenderComponent<RequestPanel>();
+        Type(cut, """{"a":}""");
+        await ShowHeadersViewAsync(cut);
+
+        await cut.InvokeAsync(cut.Instance.FormatDocumentAsync);
+
+        Services.GetRequiredService<ISnackbar>().ShownSnackbars.ShouldBeEmpty();
     }
 
     [Fact(DisplayName = "The Content-Type header decides the body's language")]

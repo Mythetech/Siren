@@ -59,7 +59,7 @@
             Tooltip="Preview resolved request"
             OnClick="@OnPreviewClicked"
             Size="Size.Small" />
-        @if (_currentPanelView == RequestPanelViewType.Body && CurrentBodyType == RequestBodyType.Raw)
+        @if (IsRawBodyOnScreen)
         {
             <SirenIconButton Icon="@SirenIcons.Format" Size="Size.Small" Tooltip="Format"
                 OnClick="@(async () => await FormatDocumentAsync())" />
@@ -132,7 +132,6 @@
     [Inject]
     public ISnackbar Snackbar { get; set; } = default!;
 
-
     [Inject] public IDialogService DialogService { get; set; } = default!;
 
     [Inject] public RequestAuthenticationState AuthState { get; set; } = default!;
@@ -150,6 +149,8 @@
     private SirenNetworkRequest Tab => Tabs.Active;
 
     private RequestBodyType CurrentBodyType => Tab.Request?.BodyType ?? RequestBodyType.Raw;
+
+    private bool IsRawBodyOnScreen => _currentPanelView == RequestPanelViewType.Body && CurrentBodyType == RequestBodyType.Raw;
 
     private string? RawContentType => Tab.Request is { } request ? RawBodyContent.ContentTypeOf(request) : null;
 
@@ -258,7 +259,7 @@
 
     public async Task FormatDocumentAsync()
     {
-        if (_editor is null)
+        if (_editor is null || !IsRawBodyOnScreen)
             return;
 
         var outcome = await _editor.FormatAsync();

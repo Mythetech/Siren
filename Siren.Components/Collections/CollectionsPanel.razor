@@ -1,4 +1,6 @@
-﻿@using Siren.Components.Http
+﻿@using Mythetech.Framework.Infrastructure.MessageBus
+@using Siren.Components.Http
+@using Siren.Components.Http.Commands
 @using Siren.Components.Http.Models
 @using Siren.Components.Collections
 @using Siren.Components.Shared.Notifications
@@ -81,6 +83,9 @@
 
     [Inject]
     RequestTabsState Tabs { get; set; } = default!;
+
+    [Inject]
+    IMessageBus Bus { get; set; } = default!;
 
     [Inject]
     ILogger<CollectionsPanel> Logger { get; set; } = default!;
@@ -277,15 +282,14 @@
 
     protected async Task AddActiveRequestToCollection(Guid collectionId)
     {
+        await Bus.PublishAsync(new CommitRequestEdits());
+
         var req = Tabs.Active;
 
         var collection = _collections.FirstOrDefault(x => x.Id == collectionId);
 
         if (collection == null || req == null || req?.Request == null)
-        {
-            await Task.CompletedTask;
             return;
-        }
 
         CollectionsService.AddRequestToCollection(collectionId, req.Request);
 

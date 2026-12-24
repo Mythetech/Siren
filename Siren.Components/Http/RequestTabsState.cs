@@ -144,9 +144,6 @@ public class RequestTabsState
     public void SetBodyType(Guid tabId, RequestBodyType bodyType)
         => Change(tabId, request => request.BodyType == bodyType, request => request.BodyType = bodyType);
 
-    public void SetRawBody(Guid tabId, string body)
-        => Change(tabId, request => request.RawBody == body, request => request.RawBody = body);
-
     /// <summary>
     /// Sets the body of the request the text was typed for, and does nothing once the tab holds another request.
     /// </summary>

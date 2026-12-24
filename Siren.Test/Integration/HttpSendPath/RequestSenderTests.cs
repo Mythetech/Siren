@@ -359,7 +359,7 @@ public class RequestSenderTests : IClassFixture<EchoHostFixture>
     {
         var tab = OpenTab(EchoUrl, HttpMethod.Post, body: "{}");
         _bus.When(bus => bus.PublishAsync(Arg.Any<CommitRequestEdits>()))
-            .Do(_ => _tabs.SetRawBody(tab.Id, """{"typed":"late"}"""));
+            .Do(_ => _tabs.SetRawBody(tab.Id, tab.Request!, """{"typed":"late"}"""));
 
         (await SendAsync(tab)).ShouldBe(SendOutcome.Completed);
 

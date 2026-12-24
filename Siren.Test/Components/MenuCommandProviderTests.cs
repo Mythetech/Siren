@@ -38,7 +38,7 @@ public class MenuCommandProviderTests : TestContext
         // Stands in for the request panel, whose editor hands over the last typed text when it is asked to commit
         _bus.PublishAsync(Arg.Any<CommitRequestEdits>())
             .Returns(Task.CompletedTask)
-            .AndDoes(_ => _tabs.SetRawBody(_tabs.Active.Id, TypedBody));
+            .AndDoes(_ => _tabs.SetRawBody(_tabs.Active.Id, _tabs.Active.Request!, TypedBody));
 
         var pluginState = new PluginState();
         Services.AddSingleton(_bus);

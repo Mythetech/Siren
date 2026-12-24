@@ -31,7 +31,8 @@ public sealed record VariableMeaning(
     bool IsDynamic = false);
 
 /// <summary>
-/// Says what the variables in a text stand for in the active environment, by the same rules sending goes by.
+/// Says what the variables in a text stand for in the active environment, by the same rules sending goes by. A text
+/// that is filled in without an active environment too names the one it falls back to.
 /// </summary>
 public sealed class VariableLookup : IDisposable
 {
@@ -54,28 +55,30 @@ public sealed class VariableLookup : IDisposable
     /// </summary>
     public event Action? Changed;
 
-    public string? Environment => _app.ActiveEnvironment;
+    public string? EnvironmentOr(string? fallback) => string.IsNullOrEmpty(_app.ActiveEnvironment) ? fallback : _app.ActiveEnvironment;
 
-    public VariableMeaning Find(string name)
+    public VariableMeaning Find(string name, string? fallback = null)
     {
         if (name.StartsWith('$'))
             return FindBuiltIn(name);
 
-        if (VariableScope.For(_variables.Variables, Environment).TryGetValue(name, out var variable))
+        var environment = EnvironmentOr(fallback);
+        if (VariableScope.For(_variables.Variables, environment).TryGetValue(name, out var variable))
             return Describe(variable, VariableOutcome.Filled);
 
-        return new VariableMeaning(name, string.IsNullOrEmpty(Environment) ? VariableOutcome.NoEnvironment : VariableOutcome.NotDefined);
+        return new VariableMeaning(name, string.IsNullOrEmpty(environment) ? VariableOutcome.NoEnvironment : VariableOutcome.NotDefined);
     }
 
     /// <summary>
     /// Every name worth offering: the ones the active environment sees, or all of them while none is active, and
     /// the ones made at send time.
     /// </summary>
-    public IReadOnlyList<VariableMeaning> All()
+    public IReadOnlyList<VariableMeaning> All(string? fallback = null)
     {
-        var hasEnvironment = !string.IsNullOrEmpty(Environment);
+        var environment = EnvironmentOr(fallback);
+        var hasEnvironment = !string.IsNullOrEmpty(environment);
         var variables = hasEnvironment
-            ? VariableScope.For(_variables.Variables, Environment).Values
+            ? VariableScope.For(_variables.Variables, environment).Values
             : _variables.Variables.OrderByDescending(v => v.Group == VariableGroups.SystemGroup)
                 .DistinctBy(v => v.Key, StringComparer.OrdinalIgnoreCase);
 

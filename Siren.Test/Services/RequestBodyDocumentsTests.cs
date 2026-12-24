@@ -36,6 +36,15 @@ public class RequestBodyDocumentsTests : IAsyncLifetime
         tab.Request!.RawBody.ShouldBe(body);
     }
 
+    private static async Task ShouldCloseAsync(EditorDocument document)
+    {
+        using var timeout = new CancellationTokenSource(Wait);
+        while (!document.IsClosed && !timeout.IsCancellationRequested)
+            await Task.Delay(10);
+
+        document.IsClosed.ShouldBeTrue();
+    }
+
     [Fact(DisplayName = "A tab keeps one document, which starts with its body")]
     public void For_KeepsTheDocument()
     {
@@ -71,7 +80,7 @@ public class RequestBodyDocumentsTests : IAsyncLifetime
     }
 
     [Fact(DisplayName = "A tab whose request is replaced gets a new document, and the old one can't write to it")]
-    public void Replaced_StartsAnew()
+    public async Task Replaced_StartsAnew()
     {
         var old = Open("old");
 
@@ -79,13 +88,35 @@ public class RequestBodyDocumentsTests : IAsyncLifetime
 
         document.ShouldNotBeSameAs(old);
         document.Text.ShouldBe("new");
-        old.IsClosed.ShouldBeTrue();
         _documents.Commit(_tabs.Active.Id);
         _tabs.Active.Request!.RawBody.ShouldBe("new");
+        await ShouldCloseAsync(old);
+    }
+
+    [Fact(DisplayName = "A request can be replaced, and a tab closed, on the UI thread while an editor follows the body")]
+    public async Task UiThread_ClosesDocuments()
+    {
+        Task replaced, closed;
+        using (new UiThreadContext())
+        {
+            replaced = FollowAsync(Open("old"));
+            closed = FollowAsync(Open("new"));
+            _tabs.OpenNew();
+            _tabs.Close(_tabs.Tabs[0].Id);
+        }
+
+        await Task.WhenAll(replaced, closed).WaitAsync(Wait);
+
+        static async Task FollowAsync(EditorDocument document)
+        {
+            using var connection = document.Connect("editor");
+            while (await connection.Signals.WaitToReadAsync())
+                connection.Signals.TryRead(out _);
+        }
     }
 
     [Fact(DisplayName = "Closing a tab closes its document and no other")]
-    public void Close_ClosesTheDocument()
+    public async Task Close_ClosesTheDocument()
     {
         var closed = Open("a");
         var closedTab = _tabs.Active;
@@ -94,7 +125,7 @@ public class RequestBodyDocumentsTests : IAsyncLifetime
 
         _tabs.Close(closedTab.Id);
 
-        closed.IsClosed.ShouldBeTrue();
+        await ShouldCloseAsync(closed);
         kept.IsClosed.ShouldBeFalse();
     }
 
