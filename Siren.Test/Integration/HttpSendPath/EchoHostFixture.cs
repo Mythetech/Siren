@@ -45,6 +45,13 @@ public sealed class EchoHostFixture : IAsyncLifetime
         _app.MapGet("/slow-body", SlowBodyHandlerAsync);
         _app.MapGet("/abort", AbortHandler);
         _app.MapGet("/plain", (HttpContext ctx) => ctx.Response.WriteAsync("plain text, not JSON"));
+        _app.MapGet("/cookies", (HttpContext ctx) =>
+        {
+            ctx.Response.Headers.SetCookie = new[] { "a=1", "b=2" };
+            ctx.Response.Headers.Server = "nginx/1.2 (Ubuntu)";
+            ctx.Response.ContentType = "application/json";
+            return ctx.Response.WriteAsync("""{"ok":true}""");
+        });
 
         await _app.StartAsync();
 
