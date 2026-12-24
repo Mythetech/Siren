@@ -244,7 +244,7 @@
 
     private SirenNetworkRequest NetworkRequest => Tabs.Active;
 
-    private Guid _rowsTabId;
+    private HttpRequest? _rowsRequest;
 
     [Inject]
     public IJsApiService JsApiService { get; set; } = default!;
@@ -282,10 +282,10 @@
     {
         var headers = NetworkRequest.Request?.Headers ?? [];
 
-        if (_rowsTabId != NetworkRequest.Id)
+        if (!ReferenceEquals(_rowsRequest, NetworkRequest.Request))
         {
-            // Rows that are blank or switched off belong to the tab they were typed in
-            _rowsTabId = NetworkRequest.Id;
+            // Rows that are blank or switched off belong to the request they were typed in
+            _rowsRequest = NetworkRequest.Request;
             requestHeaders = headers.ToViewModel();
         }
         else if (!HeaderRowSync.InStep(requestHeaders, headers))

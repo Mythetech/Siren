@@ -363,4 +363,35 @@ public class RequestPanelTests : TestContext
 
         HeaderRowKeys(cut).ShouldBe([""]);
     }
+
+    [Fact(DisplayName = "Loading another request into the tab drops the header rows the last one left unsent")]
+    public async Task LoadedRequest_DropsUnsentHeaderRows()
+    {
+        _tabs.SetHeaders(_tabs.Active.Id, [new("X-A", "1")]);
+        var cut = RenderComponent<RequestPanel>();
+        await ShowHeadersViewAsync(cut);
+        await CellInputs<HeadersEditor>(cut)[0].InputAsync(new ChangeEventArgs { Value = "" });
+
+        _tabs.ReplaceRequest(_tabs.Active.Id, new HttpRequest { Headers = [new("X-B", "2")] });
+
+        cut.WaitForAssertion(() => HeaderRowKeys(cut).ShouldBe(["X-B"]));
+    }
+
+    [Theory(DisplayName = "Loading a request with the same fields drops the form rows the last one left unsent")]
+    [InlineData(RequestBodyType.FormData)]
+    [InlineData(RequestBodyType.MultipartFormData)]
+    public async Task LoadedRequest_DropsUnsentFormRows(RequestBodyType bodyType)
+    {
+        ArrangeForm(bodyType, ("name", "Ada"), ("role", "admin"));
+        var cut = RenderComponent<RequestPanel>();
+        await CellInputs<MudDataGrid<DictionaryViewModel>>(cut)[0].InputAsync(new ChangeEventArgs { Value = "" });
+
+        _tabs.ReplaceRequest(_tabs.Active.Id, new HttpRequest
+        {
+            BodyType = bodyType,
+            FormData = new Dictionary<string, string> { ["role"] = "admin" }
+        });
+
+        cut.WaitForAssertion(() => FormRows(cut).Select(row => row.Key).ShouldBe(["role"]));
+    }
 }

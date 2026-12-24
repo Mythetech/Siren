@@ -200,4 +200,16 @@ public class HeadersPanelTests : TestContext
 
         RowKeys(cut).ShouldBe([""]);
     }
+
+    [Fact(DisplayName = "Loading another request into the tab drops the header rows the last one left unsent")]
+    public async Task LoadedRequest_DropsUnsentRows()
+    {
+        _tabs.SetHeaders(_tabs.Active.Id, [new("X-A", "1")]);
+        var cut = RenderComponent<HeadersPanel>();
+        await CellInputs(cut)[0].InputAsync(new ChangeEventArgs { Value = "" });
+
+        _tabs.ReplaceRequest(_tabs.Active.Id, new HttpRequest { Headers = [new("X-B", "2")] });
+
+        cut.WaitForAssertion(() => RowKeys(cut).ShouldBe(["X-B"]));
+    }
 }

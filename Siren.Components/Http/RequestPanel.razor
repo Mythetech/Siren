@@ -122,7 +122,7 @@
     private RequestPanelViewType _currentPanelView = RequestPanelViewType.Body;
     private readonly RequestPanelViewType[] _panelViewTypes = Enum.GetValues<RequestPanelViewType>();
     private List<HeaderModel> _requestHeaders = new();
-    private Guid _headerRowsTabId;
+    private HttpRequest? _headerRowsRequest;
 
     [Parameter]
     public EventCallback SendClicked { get; set; } = default!;
@@ -191,14 +191,14 @@
     private void HandlePanelViewChanged(RequestPanelViewType newView) => _currentPanelView = newView;
 
     // Rows can be blank or switched off, which the request does not record, so they are kept here. They
-    // start again for another tab, and follow the tab when its headers were changed somewhere else.
+    // start again for another request, and follow the tab when its headers were changed somewhere else.
     private List<HeaderModel> HeaderRows()
     {
         var headers = Tab.Request?.Headers ?? [];
 
-        if (_headerRowsTabId != Tab.Id)
+        if (!ReferenceEquals(_headerRowsRequest, Tab.Request))
         {
-            _headerRowsTabId = Tab.Id;
+            _headerRowsRequest = Tab.Request;
             _requestHeaders = headers.ToViewModel();
         }
         else if (!HeaderRowSync.InStep(_requestHeaders, headers))
