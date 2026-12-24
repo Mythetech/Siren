@@ -20,6 +20,7 @@ public class ResponsePanelTests : TestContext
     public ResponsePanelTests()
     {
         _tabs = this.AddRequestTabs();
+        Services.AddSingleton<ResponsePanelState>();
         Services.AddSingleton(Substitute.For<IJsApiService>());
         Services.AddLogging();
         this.AddReadyJsGuards();

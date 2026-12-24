@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Services;
+using Mythetech.Editor;
 using Mythetech.Framework.Components.CommandPalette;
 using Mythetech.Framework.Infrastructure.MessageBus;
 using Mythetech.Framework.Infrastructure.Secrets;
@@ -9,6 +10,7 @@ using Siren.Components.Collections;
 using Siren.Components.Configuration;
 using Siren.Components.History;
 using Siren.Components.Http;
+using Siren.Components.Http.Comparison;
 using Siren.Components.MockServer;
 using Siren.Components.RequestContextPanel.Authentication;
 using Siren.Components.Services;
@@ -42,6 +44,8 @@ public static class ServiceCollectionExtensions
             config.PopoverOptions.OverflowBehavior = OverflowBehavior.FlipNever;
         });
 
+        services.AddMythetechEditor();
+
         services.AddSingleton<SirenAppState>();
         services.AddSingleton<ICookieService, CookieService>();
 
@@ -57,6 +61,9 @@ public static class ServiceCollectionExtensions
         });
         services.AddSingleton<VariableState>();
         services.AddSingleton<RequestTabsState>();
+        services.AddSingleton<ResponsePanelState>();
+        services.AddSingleton<IResponseComparer, ResponseComparer>();
+        services.AddSingleton<ISavedResponses, SavedResponses>();
 
         services.AddHttpClient();
 

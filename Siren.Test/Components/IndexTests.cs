@@ -31,6 +31,7 @@ public class IndexTests : TestContext
         variables.GetEnvironments().Returns([]);
 
         _tabs = this.AddRequestTabs();
+        Services.AddSingleton<ResponsePanelState>();
         Services.AddSingleton(_sender);
         Services.AddSingleton(Substitute.For<IMessageBus>());
         Services.AddSingleton(variables);

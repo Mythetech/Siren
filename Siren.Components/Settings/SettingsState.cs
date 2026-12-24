@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Mythetech.Editor;
 using Mythetech.Framework.Infrastructure.Settings;
 using Siren.Components.History;
 using Siren.Components.Http;
@@ -93,6 +94,21 @@ public class SettingsState
     {
         get => Response.SizeDisplay;
         set => Response.SizeDisplay = value;
+    }
+
+    public DiffLayout ComparisonLayout => Response.ComparisonLayout;
+
+    /// <summary>
+    /// Changes the comparison layout and saves it.
+    /// </summary>
+    public async Task SetComparisonLayoutAsync(DiffLayout layout)
+    {
+        if (Response.ComparisonLayout == layout)
+            return;
+
+        Response.ComparisonLayout = layout;
+        Response.MarkDirty();
+        await _provider.NotifySettingsChangedAsync(Response);
     }
 
     // History Settings

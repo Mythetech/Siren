@@ -1,0 +1,353 @@
+@using System.Net
+@using MudBlazor.Interop
+@using MudBlazor.Services
+@using Mythetech.Editor
+@using Siren.Components.History
+@using Siren.Components.Http.Models
+@using Siren.Components.Settings
+@using EditorOptions = Mythetech.Editor.EditorOptions
+@implements IAsyncDisposable
+
+<div class="response-comparison" @ref="_root">
+    <div class="response-comparison-bar">
+        <span class="response-comparison-label">Compared with</span>
+        <div class="response-comparison-baseline" role="group" aria-label="Compared with">
+            @* The list shows its items in the order they were added, so it is built again when any of them changes *@
+            <MtSelect @key="(_saved, Tab.Previous, UnsavedBaseline)" T="BaselineOption" Class="w-100" Value="@SelectedBaseline" ValueChanged="ChooseBaseline">
+                @foreach (var option in BaselineOptions())
+                {
+                    <MtSelectItem @key="option" T="BaselineOption" Value="@option">@option.Label</MtSelectItem>
+                }
+                @if (!Settings.SaveHttpContent)
+                {
+                    <MtSelectItem T="BaselineOption" Disabled="true">
+                        To compare with older responses, turn on Save HTTP Response Content in Settings
+                    </MtSelectItem>
+                }
+            </MtSelect>
+        </div>
+        <div class="response-comparison-status">
+            @if (Baseline is { } baseline)
+            {
+                <HttpStatusCodeChip IsDarkMode="@AppState.IsDarkMode" StatusCode="@baseline.Result.HttpStatusCode" />
+            }
+        </div>
+        <SirenToggleGroup T="ComparedPart" Value="@_part" ValueChanged="@(part => _part = part)" Items="@Parts" />
+        <SirenSpacer />
+        <SirenIconButton Icon="@SirenIcons.PreviousChange" Size="Size.Small" Tooltip="Previous change (Shift+F7 in the text)"
+                         Disabled="@(!ShowsChanges)" OnClick="GoToPreviousChangeAsync" />
+        <SirenIconButton Icon="@SirenIcons.NextChange" Size="Size.Small" Tooltip="Next change (F7 in the text)"
+                         Disabled="@(!ShowsChanges)" OnClick="GoToNextChangeAsync" />
+        @if (_isWide)
+        {
+            <SirenToggleGroup T="DiffLayout" Value="@Settings.ComparisonLayout" ValueChanged="Settings.SetComparisonLayoutAsync"
+                              Items="@Layouts" DisplayTextSelector="@LayoutName" />
+        }
+    </div>
+
+    <div class="response-comparison-content">
+        @if (_comparing is not null)
+        {
+            <MudProgressLinear Class="response-comparison-progress" Indeterminate="true" Color="Color.Primary" />
+        }
+        @if (ShowsChanges)
+        {
+            <MtDiffView @ref="_view" Class="response-comparison-text" Name="@ShownName" Original="@ShownText!.Original"
+                        Modified="@ShownText.Modified" Language="@ShownText.Language" Layout="@Layout"
+                        Options="@(ShownText.Language == EditorLanguage.Json ? EditorOptions.Default : Wrapped)" />
+        }
+        <div class="@(ShowsChanges ? null : "h-100")" role="status">
+            @if (_failed)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">These responses couldn't be compared.</MudAlert>
+            }
+            else if (Notice is { } notice)
+            {
+                <SirenStack AlignItems="AlignItems.Center" Justify="Justify.Center" Class="response-comparison-notice h-100 w-100 pa-4">
+                    <SirenIcon Icon="@SirenIcons.Compare" Size="Size.Large" Color="Color.Secondary" />
+                    <SirenText Typo="Typo.body2">@notice.Title</SirenText>
+                    @if (notice.Detail is not null)
+                    {
+                        <SirenText Typo="Typo.caption" Class="mud-text-secondary">@notice.Detail</SirenText>
+                    }
+                    @if (StatusChange is { } change)
+                    {
+                        <SirenText Typo="Typo.caption" Class="mud-text-secondary">@change</SirenText>
+                    }
+                </SirenStack>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    /// <summary>
+    /// Below this the two sides would be too narrow to read next to each other.
+    /// </summary>
+    private const double MinWideWidth = 760;
+
+    private static readonly EditorOptions Wrapped = EditorOptions.Default with { WordWrap = true };
+    private static readonly ComparedPart[] Parts = Enum.GetValues<ComparedPart>();
+    private static readonly DiffLayout[] Layouts = Enum.GetValues<DiffLayout>();
+
+    [Parameter, EditorRequired]
+    public SirenNetworkRequest Tab { get; set; } = default!;
+
+    [Inject] private SirenAppState AppState { get; set; } = default!;
+
+    [Inject] private RequestTabsState Tabs { get; set; } = default!;
+
+    [Inject] private SettingsState Settings { get; set; } = default!;
+
+    [Inject] private IHistoryService History { get; set; } = default!;
+
+    [Inject] private ISavedResponses Saved { get; set; } = default!;
+
+    [Inject] private IResponseComparer Comparer { get; set; } = default!;
+
+    [Inject] private IResizeObserverFactory ResizeObservers { get; set; } = default!;
+
+    [Inject] private ILogger<ResponseComparisonView> Logger { get; set; } = default!;
+
+    private enum ComparedPart
+    {
+        Body,
+        Headers
+    }
+
+    // A null response follows the tab's previous one, whichever that is after the next send
+    internal sealed record BaselineOption(ReceivedResponse? Response, string Label);
+
+    private sealed record Shown(Guid TabId, ReceivedResponse Baseline, RequestResult Response, ResponseComparison Comparison);
+
+    private ElementReference _root;
+    private IResizeObserver? _resizeObserver;
+    private MtDiffView? _view;
+    private bool _isWide;
+    private ComparedPart _part;
+
+    private IReadOnlyList<ReceivedResponse> _saved = [];
+    private (Guid TabId, RequestResult? Response, string? RequestUri) _savedFor;
+    private int _savedLoads;
+    private bool _historyChanged;
+
+    // Stays on screen until the next comparison is ready, so the diff keeps the reader's place across a send
+    private Shown? _shown;
+    private CancellationTokenSource? _comparing;
+    private (Guid TabId, ReceivedResponse? Baseline, RequestResult? Response) _compared;
+    private bool _failed;
+    private bool _disposed;
+
+    private ReceivedResponse? Baseline => Tab.Baseline ?? Tab.Previous;
+
+    private ReceivedResponse? UnsavedBaseline => Tab.Baseline is { } chosen && !_saved.Contains(chosen) ? chosen : null;
+
+    private ComparedText? ShownText => _part == ComparedPart.Body ? _shown?.Comparison.Body : _shown?.Comparison.Headers;
+
+    private bool ShowsChanges => !_failed && ShownText is { Kind: ComparedTextKind.Different };
+
+    private string ShownName => $"{_shown?.Baseline.Origin?.RequestUri} {_part.ToString().ToLowerInvariant()}".Trim();
+
+    private DiffLayout Layout => _isWide ? Settings.ComparisonLayout : DiffLayout.Unified;
+
+    private BaselineOption SelectedBaseline => BaselineOptions().First(option => option.Response == Tab.Baseline);
+
+    protected override void OnInitialized()
+    {
+        History.HistoryRecordsChanged += OnHistoryChanged;
+        _resizeObserver = ResizeObservers.Create();
+        _resizeObserver.OnResized += OnResized;
+    }
+
+    protected override Task OnParametersSetAsync() => Task.WhenAll(CompareAsync(), LoadSavedAsync());
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && await _resizeObserver!.Observe(_root) is { } size && TakeWidth(size.Width))
+            StateHasChanged();
+
+        if (_historyChanged)
+        {
+            _historyChanged = false;
+            await LoadSavedAsync(historyChanged: true);
+        }
+    }
+
+    private async Task CompareAsync()
+    {
+        if (_shown?.TabId != Tab.Id)
+            _shown = null;
+
+        var wanted = (Tab.Id, Baseline, Tab.Response);
+        if (wanted == _compared)
+            return;
+
+        _compared = wanted;
+        _comparing?.Cancel();
+        _comparing = null;
+        _failed = false;
+
+        if (wanted is not (var tabId, { } baseline, { } response))
+        {
+            _shown = null;
+            return;
+        }
+
+        using var comparing = new CancellationTokenSource();
+        _comparing = comparing;
+
+        try
+        {
+            var comparison = await Comparer.CompareAsync(baseline.Result, response, comparing.Token);
+            if (_comparing == comparing)
+                _shown = new Shown(tabId, baseline, response, comparison);
+        }
+        catch (OperationCanceledException) when (comparing.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to compare two responses");
+            if (_comparing == comparing)
+                (_failed, _shown) = (true, null);
+        }
+        finally
+        {
+            if (_comparing == comparing)
+            {
+                _comparing = null;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task LoadSavedAsync(bool historyChanged = false)
+    {
+        var wanted = (Tab.Id, Tab.Response, Tab.Request?.RequestUri);
+        if (wanted == _savedFor && !historyChanged)
+            return;
+
+        if (_savedFor.TabId != Tab.Id)
+            _saved = [];
+
+        _savedFor = wanted;
+        var load = ++_savedLoads;
+
+        try
+        {
+            // An unchanged list is kept, since a new one closes the picker
+            var saved = await Saved.ForAsync(Tab);
+            if (load != _savedLoads || saved.SequenceEqual(_saved))
+                return;
+
+            _saved = saved;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to list the saved responses to a request");
+        }
+    }
+
+    private IEnumerable<BaselineOption> BaselineOptions()
+    {
+        var previous = Tab.Previous?.Origin is { } origin ? $"Previous response, {Time(origin.ReceivedAt)}" : "Previous response";
+        yield return new BaselineOption(null, previous);
+
+        if (UnsavedBaseline is { } chosen)
+            yield return new BaselineOption(chosen, Describe(chosen));
+
+        foreach (var response in _saved)
+            yield return new BaselineOption(response, Describe(response));
+    }
+
+    private static string Describe(ReceivedResponse response)
+    {
+        var status = (int)response.Result.HttpStatusCode;
+        if (response.Origin is not { } origin)
+            return $"{status}";
+
+        var address = Uri.TryCreate(origin.RequestUri, UriKind.Absolute, out var uri) ? uri.PathAndQuery : origin.RequestUri;
+        return $"{Time(origin.ReceivedAt)}, {status}, {origin.Method} {address}";
+    }
+
+    private static string Time(DateTimeOffset at)
+    {
+        var local = at.ToLocalTime();
+        return local.Date == DateTime.Today ? local.ToString("T") : local.ToString("g");
+    }
+
+    private static string LayoutName(DiffLayout layout) => layout == DiffLayout.SideBySide ? "side by side" : "unified";
+
+    private void ChooseBaseline(BaselineOption option) => Tabs.CompareWith(Tab.Id, option.Response);
+
+    private (string Title, string? Detail)? Notice => (_shown, Tab.Response, Baseline) switch
+    {
+        (null, null, null) => ("No response yet", "Send the request, then send it again to see what changed."),
+        (null, null, _) => ("No response yet", "Send the request to compare its response with this one."),
+        (null, _, null) when _saved.Count > 0 => ("Nothing to compare with yet", "Send the request again, or choose an older response above."),
+        (null, _, null) => ("Nothing to compare with yet", "Send the request again to see what changed."),
+        (null, _, _) => null,
+        _ => NoticeFor(ShownText!.Kind)
+    };
+
+    private (string Title, string? Detail)? NoticeFor(ComparedTextKind kind) => kind switch
+    {
+        ComparedTextKind.Identical when _part == ComparedPart.Headers => ("The status and headers are the same", null),
+        ComparedTextKind.Identical => ("The bodies are identical", null),
+        ComparedTextKind.IdenticalAsRead => ("No difference was found between the bodies", "Some of their characters couldn't be read, so those may differ."),
+        ComparedTextKind.SameJson => ("The bodies hold the same JSON", "Only the way it is written differs, such as its spacing or key order."),
+        ComparedTextKind.SameLines => ("The text is the same", "Only its line endings differ."),
+        ComparedTextKind.Empty => ("Both bodies are empty", null),
+        ComparedTextKind.Binary => ("Binary content can't be shown here", "The two bodies differ."),
+        ComparedTextKind.IdenticalBinary => ("Binary content can't be shown here", "No difference was found between the two bodies."),
+        ComparedTextKind.TooLarge => ("These bodies differ, but are too large to compare here",
+            $"Bodies of up to about {ResponseComparer.MaxLength / 1_000_000} million characters can be compared."),
+        _ => null
+    };
+
+    private string? StatusChange => _part == ComparedPart.Body && _shown is { } shown
+        && (int)shown.Baseline.Result.HttpStatusCode is var before && (int)shown.Response.HttpStatusCode is var after && before != after
+            ? $"The status changed from {before} to {after}."
+            : null;
+
+    private Task GoToPreviousChangeAsync() => _view?.GoToPreviousChangeAsync() ?? Task.CompletedTask;
+
+    private Task GoToNextChangeAsync() => _view?.GoToNextChangeAsync() ?? Task.CompletedTask;
+
+    private void OnHistoryChanged(List<HistoryRecord> records)
+    {
+        _historyChanged = true;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnResized(IDictionary<ElementReference, BoundingClientRect> changes)
+    {
+        if (changes.Values.FirstOrDefault() is { } size && TakeWidth(size.Width))
+            InvokeAsync(StateHasChanged);
+    }
+
+    private bool TakeWidth(double width)
+    {
+        var wasWide = _isWide;
+        _isWide = width >= MinWideWidth;
+        return _isWide != wasWide;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        History.HistoryRecordsChanged -= OnHistoryChanged;
+        _comparing?.Cancel();
+        _comparing = null;
+
+        if (_resizeObserver is not null)
+        {
+            _resizeObserver.OnResized -= OnResized;
+            await _resizeObserver.DisposeAsync();
+        }
+    }
+}
