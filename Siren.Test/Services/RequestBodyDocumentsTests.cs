@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Logging;
 using Mythetech.Editor.Core;
+using NSubstitute;
 using Shouldly;
 using Siren.Components.Http;
 using Siren.Components.Http.Models;
@@ -11,9 +13,10 @@ public class RequestBodyDocumentsTests : IAsyncLifetime
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
 
     private readonly RequestTabsState _tabs = TestState.Tabs();
+    private readonly ILogger<RequestBodyDocuments> _log = Substitute.For<ILogger<RequestBodyDocuments>>();
     private readonly RequestBodyDocuments _documents;
 
-    public RequestBodyDocumentsTests() => _documents = new RequestBodyDocuments(_tabs);
+    public RequestBodyDocumentsTests() => _documents = new RequestBodyDocuments(_tabs, _log);
 
     public Task InitializeAsync() => Task.CompletedTask;
 
@@ -99,20 +102,33 @@ public class RequestBodyDocumentsTests : IAsyncLifetime
         Task replaced, closed;
         using (new UiThreadContext())
         {
-            replaced = FollowAsync(Open("old"));
-            closed = FollowAsync(Open("new"));
+            replaced = Open("old").FollowAsync();
+            closed = Open("new").FollowAsync();
             _tabs.OpenNew();
             _tabs.Close(_tabs.Tabs[0].Id);
         }
 
         await Task.WhenAll(replaced, closed).WaitAsync(Wait);
+    }
 
-        static async Task FollowAsync(EditorDocument document)
-        {
-            using var connection = document.Connect("editor");
-            while (await connection.Signals.WaitToReadAsync())
-                connection.Signals.TryRead(out _);
-        }
+    [Fact(DisplayName = "A failure while storing is logged, and what is typed next is stored")]
+    public async Task FailedStore_KeepsFollowing()
+    {
+        var tab = _tabs.Active;
+        var document = Open("");
+        _tabs.RequestChanged += Fail;
+        Type(document, "a");
+        await ShouldBecomeAsync(tab, "a");
+        using (var timeout = new CancellationTokenSource(Wait))
+            while (!_log.ReceivedCalls().Any())
+                await Task.Delay(10, timeout.Token);
+        _tabs.RequestChanged -= Fail;
+
+        Type(document, "b");
+
+        await ShouldBecomeAsync(tab, "ab");
+
+        static void Fail(SirenNetworkRequest tab) => throw new InvalidOperationException();
     }
 
     [Fact(DisplayName = "Closing a tab closes its document and no other")]

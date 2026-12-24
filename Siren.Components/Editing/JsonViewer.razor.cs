@@ -65,16 +65,15 @@ public partial class JsonViewer : IAsyncDisposable
             var edits = await TemplatedJsonLanguage.Instance.FormatAsync(snapshot, disposing);
             if (edits is [var whole])
             {
-                if (!document.IsClosed)
-                    document.Edit(Author, whole.From, whole.To, whole.Insert);
-
+                document.Edit(Author, whole.From, whole.To, whole.Insert);
                 return FormatOutcome.Formatted;
             }
 
             var errors = await TemplatedJsonLanguage.Instance.GetDiagnosticsAsync(snapshot, disposing);
             return errors.Count == 0 ? FormatOutcome.Formatted : FormatOutcome.HasErrors;
         }
-        catch (OperationCanceledException)
+        // Newer text can close the document at any point here
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
         {
             return FormatOutcome.Formatted;
         }

@@ -110,6 +110,27 @@ public class MockServerEditTests : TestContext
         orders.IsClosed.ShouldBeFalse();
     }
 
+    [Theory(DisplayName = "A document closes on the UI thread while it is followed, with its endpoint and with the page")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UiThread_ClosesDocuments(bool delete)
+    {
+        var page = RenderComponent<Removable>(p => p.AddChildContent<MockServerEdit>(edit => edit.Add(x => x.Id, _configuration.Id)));
+        Task followed;
+        var deleting = Task.CompletedTask;
+        using (new UiThreadContext())
+        {
+            followed = page.FindComponent<MtCodeEditor>().Instance.Document.ShouldNotBeNull().FollowAsync();
+            if (delete)
+                deleting = page.FindAll(".endpoint-item")[0].QuerySelector("button").ShouldNotBeNull().ClickAsync(new MouseEventArgs());
+            else
+                page.SetParametersAndRender(p => p.Add(x => x.IsRemoved, true));
+        }
+
+        await Task.WhenAll(deleting, followed).WaitAsync(TimeSpan.FromSeconds(10));
+        Renderer.UnhandledException.IsCompleted.ShouldBeFalse();
+    }
+
     [Fact(DisplayName = "An endpoint has its own document, in the language of its content type")]
     public async Task Endpoint_HasItsOwnDocument()
     {

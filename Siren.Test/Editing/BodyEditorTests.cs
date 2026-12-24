@@ -96,6 +96,19 @@ public class BodyEditorTests : TestContext
         await EventuallyAsync(() => Problems(second).ShouldNotBeEmpty());
     }
 
+    [Fact(DisplayName = "A check that fails doesn't keep what is typed next from being checked")]
+    public async Task FailedCheck_ChecksTheNextEdit()
+    {
+        _variables.Define("broken", null!);
+        using var document = new EditorDocument("""{"a":"{{broken}}"}""");
+        Render(document);
+        await EventuallyAsync(() => _log.ReceivedCalls().ShouldNotBeEmpty());
+
+        document.ReplaceAll("test", """{"a":}""");
+
+        await EventuallyAsync(() => Problems(document).ShouldNotBeEmpty());
+    }
+
     [Theory(DisplayName = "Formatting says what became of the text")]
     [InlineData("application/json", """{"a":}""", FormatOutcome.HasErrors)]
     [InlineData("application/xml", "<a/>", FormatOutcome.NotSupported)]

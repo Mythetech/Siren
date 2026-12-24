@@ -7,18 +7,30 @@ internal sealed class UiThreadContext : SynchronizationContext, IDisposable
 {
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly SynchronizationContext? _previous = Current;
+    private volatile bool _left;
 
     public UiThreadContext() => SetSynchronizationContext(this);
 
     public override void Post(SendOrPostCallback d, object? state)
     {
-        if (Environment.CurrentManagedThreadId == _thread)
-            d(state);
-        else
+        if (_left || Environment.CurrentManagedThreadId != _thread)
+        {
             ThreadPool.QueueUserWorkItem(_ => d(state));
+            return;
+        }
+
+        var current = Current;
+        SetSynchronizationContext(this);
+        d(state);
+        SetSynchronizationContext(current);
     }
 
     public override SynchronizationContext CreateCopy() => this;
 
-    public void Dispose() => SetSynchronizationContext(_previous);
+    // From here on the thread can be given pool work, which the app's UI thread never runs
+    public void Dispose()
+    {
+        _left = true;
+        SetSynchronizationContext(_previous);
+    }
 }

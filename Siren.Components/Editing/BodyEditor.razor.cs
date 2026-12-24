@@ -111,22 +111,10 @@ public partial class BodyEditor : IAsyncDisposable
     private async Task WatchAsync(Task earlier, EditorDocument document, BodyLanguage language, CancellationToken cancellationToken)
     {
         await earlier;
+        var checks = new BodyChecks(language, Logger);
         await Task.WhenAll(
-            LogFailureAsync(SemanticTokensRunner.RunAsync(document, language, TokensDelay, Time, cancellationToken)),
-            LogFailureAsync(DiagnosticsRunner.RunAsync(document, language, DiagnosticsSource, DiagnosticsDelay, Time, cancellationToken)));
-    }
-
-    // A failure ends with its document instead of keeping every later one from being watched
-    private async Task LogFailureAsync(Task watching)
-    {
-        try
-        {
-            await watching;
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to color or check a body");
-        }
+            SemanticTokensRunner.RunAsync(document, checks, TokensDelay, Time, cancellationToken),
+            DiagnosticsRunner.RunAsync(document, checks, DiagnosticsSource, DiagnosticsDelay, Time, cancellationToken));
     }
 
     private void HandleVariablesChanged()

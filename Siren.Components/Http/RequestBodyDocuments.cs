@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Mythetech.Editor.Core;
 using Siren.Components.Editing;
 using Siren.Components.Http.Models;
@@ -11,13 +12,15 @@ namespace Siren.Components.Http;
 public sealed class RequestBodyDocuments : IAsyncDisposable, IDisposable
 {
     private readonly RequestTabsState _tabs;
+    private readonly ILogger<RequestBodyDocuments> _logger;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, OpenBody> _open = [];
     private readonly List<Task> _running = [];
 
-    public RequestBodyDocuments(RequestTabsState tabs)
+    public RequestBodyDocuments(RequestTabsState tabs, ILogger<RequestBodyDocuments> logger)
     {
         _tabs = tabs;
+        _logger = logger;
         _tabs.TabsChanged += CloseOldDocuments;
     }
 
@@ -60,7 +63,19 @@ public sealed class RequestBodyDocuments : IAsyncDisposable, IDisposable
     private void Run(Task task)
     {
         _running.RemoveAll(t => t.IsCompleted);
-        _running.Add(task);
+        _running.Add(LogFailureAsync(task));
+    }
+
+    private async Task LogFailureAsync(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to follow or close a request body");
+        }
     }
 
     private async Task FollowAsync(OpenBody open)
@@ -72,7 +87,15 @@ public sealed class RequestBodyDocuments : IAsyncDisposable, IDisposable
                 continue;
 
             connection.Acknowledge(signal.Version);
-            Store(open);
+
+            try
+            {
+                Store(open);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to store a request body");
+            }
         }
     }
 
