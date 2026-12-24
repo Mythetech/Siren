@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -17,6 +18,7 @@ public static class OpenApiSchemaWriter
 {
     private const string AnyMediaType = "*/*";
     private const int MaxTextLength = 200;
+    private const string TimeFormat = "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK";
 
     private static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -26,7 +28,7 @@ public static class OpenApiSchemaWriter
     public static OpenApiSchema? BodySchema(OpenApiOperation operation)
         => (operation.RequestBody?.Content ?? new Dictionary<string, OpenApiMediaType>())
             .Where(content => content.Key == AnyMediaType || BodyLanguage.KindOf(content.Key) == EditorLanguage.Json)
-            .Select(content => content.Value.Schema)
+            .Select(content => content.Value?.Schema)
             .FirstOrDefault(schema => schema is not null);
 
     /// <summary>
@@ -96,7 +98,7 @@ public static class OpenApiSchemaWriter
                 json["enum"] = new JsonArray([.. part.Enum.Select(ToJson)]);
 
             // A property only responses carry is no part of a body
-            var properties = (part.Properties ?? new Dictionary<string, OpenApiSchema>()).Where(p => !p.Value.ReadOnly).ToList();
+            var properties = (part.Properties ?? new Dictionary<string, OpenApiSchema>()).Where(p => p.Value is { ReadOnly: false }).ToList();
             if (properties.Count > 0)
                 json["properties"] = new JsonObject(properties.Select(p => KeyValuePair.Create<string, JsonNode?>(p.Key, Convert(p.Value))));
 
@@ -132,8 +134,20 @@ public static class OpenApiSchemaWriter
 
     private static JsonNode? ToJson(IOpenApiAny? value)
     {
-        if (value is null)
-            return null;
+        switch (value)
+        {
+            case null:
+                return null;
+            case OpenApiObject members:
+                return new JsonObject(members.Select(member => KeyValuePair.Create(member.Key, ToJson(member.Value))));
+            case OpenApiArray items:
+                return new JsonArray([.. items.Select(ToJson)]);
+            // The library would write every time with seven decimals and a numeric offset
+            case OpenApiDateTime { Value: var time }:
+                return time.Offset == TimeSpan.Zero
+                    ? time.UtcDateTime.ToString(TimeFormat, CultureInfo.InvariantCulture)
+                    : time.ToString(TimeFormat, CultureInfo.InvariantCulture);
+        }
 
         using var text = new StringWriter();
         value.Write(new OpenApiJsonWriter(text), OpenApiSpecVersion.OpenApi3_0);

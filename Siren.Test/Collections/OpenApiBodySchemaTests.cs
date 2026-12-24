@@ -68,6 +68,30 @@ public class OpenApiBodySchemaTests
         }
         """;
 
+    private const string Gaps = """
+        openapi: 3.0.3
+        info: { title: Gaps, version: '1' }
+        paths:
+          /empty:
+            post:
+              requestBody:
+                content:
+                  application/json:
+              responses: {}
+          /orders:
+            post:
+              requestBody:
+                content:
+                  application/json:
+                    schema:
+                      type: object
+                      properties:
+                        nothing:
+                        placed: { type: string, format: date-time, example: '2024-05-01T10:00:00Z' }
+                        shipped: { type: string, format: date-time, example: '2024-05-01T10:00:00.25+02:00' }
+              responses: {}
+        """;
+
     private static async Task<List<HttpRequest>> ImportAsync(string spec)
     {
         var clients = Substitute.For<IHttpClientFactory>();
@@ -111,6 +135,21 @@ public class OpenApiBodySchemaTests
     [Fact(DisplayName = "A Swagger 2 body has its schema as well")]
     public async Task Import_Swagger()
         => Names(Schema((await ImportAsync(Swagger)).ShouldHaveSingleItem())).ShouldBe(["name"]);
+
+    [Fact(DisplayName = "A media type or a property with nothing in it is passed over")]
+    public async Task Import_Gaps()
+    {
+        var requests = await ImportAsync(Gaps);
+
+        requests.Single(r => r.DisplayUri == "/empty").BodySchema.ShouldBeNull();
+        Names(Schema(requests.Single(r => r.DisplayUri == "/orders"))).ShouldBe(["placed", "shipped"]);
+    }
+
+    [Theory(DisplayName = "An example that is a time is kept as it is written")]
+    [InlineData("placed", "\"2024-05-01T10:00:00Z\"")]
+    [InlineData("shipped", "\"2024-05-01T10:00:00.25+02:00\"")]
+    public async Task Import_Times(string name, string expected)
+        => Schema((await ImportAsync(Gaps)).Single(r => r.DisplayUri == "/orders")).Property(name).Values.Select(v => v.Json).ShouldBe([expected]);
 
     [Fact(DisplayName = "What doesn't fit is left out from the far end")]
     public void Write_StaysInBudget()
