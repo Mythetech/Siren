@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Mythetech.Editor.Core;
 using Shouldly;
+using Siren.Components.Editing;
 using Siren.Components.Editing.Json;
 
 namespace Siren.Test.Editing.Json;
@@ -35,7 +36,7 @@ public class JsonCompletionTests
     private static IReadOnlyList<CompletionItem> Complete(string marked, JsonSchema? schema = null)
     {
         var (text, position) = Caret.Parse(marked);
-        return JsonCompletion.Complete(text, position, schema);
+        return JsonCompletion.Complete(new TemplatedJson(text), position, schema);
     }
 
     private static string[] Labels(string marked, JsonSchema? schema = null) => [.. Complete(marked, schema).Select(item => item.Label)];
@@ -86,6 +87,7 @@ public class JsonCompletionTests
     [InlineData("category", """{ "category": {|} }""")]
     [InlineData("tags", """{ "tags": [|] }""")]
     [InlineData("size", """{ "size": |"small" }""")]
+    [InlineData("note", """{ "note": "|" }""")]
     public void Name_BringsAValue(string name, string expected)
     {
         Accept("""{ "|" }""", name, Pet).ShouldBe(expected);
@@ -137,11 +139,19 @@ public class JsonCompletionTests
         Labels("""{ "note": | }""", Pet).ShouldBe(["null"]);
     }
 
+    [Fact(DisplayName = "Text after a string that isn't closed yet is kept")]
+    public void Unclosed_KeepsWhatFollows()
+    {
+        Accept("""{"status":"so|}""", "sold", Pet).ShouldBe("""{"status":"sold"}""");
+        Accept("""{"na|: 1}""", "name", Pet).ShouldContain(": 1}");
+    }
+
     [Theory(DisplayName = "Nothing is offered where neither a name nor a value goes")]
     [InlineData("""{ "name"| }""")]
     [InlineData("""{ "name": "Rex"| }""")]
     [InlineData("""{ "name": "Rex" | }""")]
     [InlineData("""{ "category": {}| }""")]
+    [InlineData("""{ "name": {{host}}| }""")]
     [InlineData("""{ "name": "|" }""")]
     public void Nothing_ElsewhereInAnObject(string marked) => Labels(marked, Pet).ShouldBeEmpty();
 
@@ -167,6 +177,17 @@ public class JsonCompletionTests
         var schema = JsonSchema.TryParse("""{ "properties": { "a\"$b}": { "type": "string" } } }""");
 
         Complete("""{ "|" }""", schema).ShouldHaveSingleItem().InsertText.ShouldBe("a\\\\\"\\$b\\}\": \"$1\"");
+    }
+
+    [Fact(DisplayName = "A schema that combines very many others is read in part")]
+    public void HugeSchema_IsReadInPart()
+    {
+        var parts = string.Join(",", Enumerable.Range(0, 1000).Select(i => $$"""{ "$ref": "#/$defs/d{{i}}" }"""));
+        var definitions = string.Join(",", Enumerable.Range(0, 1000).Select(i => $$""" "d{{i}}": { "properties": { "p{{i}}": {} } }"""));
+
+        var schema = JsonSchema.TryParse($$"""{ "anyOf": [{{parts}}], "$defs": { {{definitions}} } }""").ShouldNotBeNull();
+
+        schema.Root.Properties.Count.ShouldBeInRange(1, 256);
     }
 
     [Fact(DisplayName = "A schema that is not one, or JSON that never ends, does no harm")]

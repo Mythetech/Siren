@@ -46,7 +46,7 @@ public sealed class BodyLanguage : ICompletionProvider, IHoverProvider, IFormatt
         return type switch
         {
             null or "" => EditorLanguage.Json,
-            _ when type.EndsWith("json") => EditorLanguage.Json,
+            _ when type.EndsWith("json") && !type.EndsWith("ndjson") => EditorLanguage.Json,
             _ when type.Contains("html") => EditorLanguage.Html,
             _ when type.EndsWith("xml") => EditorLanguage.Xml,
             _ => EditorLanguage.PlainText
@@ -64,7 +64,8 @@ public sealed class BodyLanguage : ICompletionProvider, IHoverProvider, IFormatt
         if (request.Trigger.Character is not ('{' or '$'))
         {
             if (Kind == EditorLanguage.Json)
-                items.AddRange(JsonCompletion.Complete(new TemplatedJson(text).Covered, request.Position, _schema));
+                items.AddRange(await TemplatedJsonLanguage.RunAsync(request.Snapshot,
+                    (json, _) => Task.FromResult(JsonCompletion.Complete(json, request.Position, _schema)), cancellationToken));
             else if (Kind == EditorLanguage.Html)
                 items.AddRange((await HtmlService.GetCompletionsAsync(request, cancellationToken)).Items);
         }
@@ -82,7 +83,8 @@ public sealed class BodyLanguage : ICompletionProvider, IHoverProvider, IFormatt
 
         return Kind switch
         {
-            EditorLanguage.Json => JsonHover.Describe(new TemplatedJson(request.Snapshot.Text).Covered, request.Position, _schema),
+            EditorLanguage.Json when _schema is not null => await TemplatedJsonLanguage.RunAsync(request.Snapshot,
+                (json, _) => Task.FromResult(JsonHover.Describe(json.Covered, request.Position, _schema)), cancellationToken),
             EditorLanguage.Html => await HtmlService.GetHoverAsync(request, cancellationToken),
             _ => null
         };

@@ -4,42 +4,46 @@ namespace Siren.Components.Editing.Json;
 
 /// <summary>
 /// Completes property names and values in JSON: from its schema, or where that says nothing, from what the document
-/// has in places like it.
+/// has in places like it. A variable in place of a name or a value is taken as it is written, and never looked into.
 /// </summary>
 public static class JsonCompletion
 {
     private const int MaxValueLength = 200;
     private const int MaxSimilar = 100;
 
-    public static IReadOnlyList<CompletionItem> Complete(string text, int position, JsonSchema? schema)
+    public static IReadOnlyList<CompletionItem> Complete(TemplatedJson json, int position, JsonSchema? schema)
     {
-        var root = LooseJsonReader.Read(text);
+        var root = LooseJsonReader.Read(json.Covered);
 
-        return JsonPlace.Find(text, root, position) switch
+        return JsonPlace.Find(json.Covered, root, position) switch
         {
-            JsonNamePlace place => CompleteName(text, position, place, root, Describe(schema, place.Path)),
-            JsonValuePlace place => CompleteValue(text, position, place, root, Describe(schema, place.Path)),
+            JsonNamePlace { Current: { } name } when IsStandIn(json, name.NameStart, name.NameEnd) => [],
+            JsonValuePlace { Current: { } value } when IsStandIn(json, value.Start, value.End) => [],
+            JsonNamePlace place => CompleteName(json, position, place, root, Describe(schema, place.Path)),
+            JsonValuePlace place => CompleteValue(json, position, place, root, Describe(schema, place.Path)),
             _ => []
         };
     }
+
+    private static bool IsStandIn(TemplatedJson json, int start, int end) => json.Covered.AsSpan(start, end - start).Contains(TemplatedJson.Filler);
 
     internal static JsonSchemaPart? Describe(JsonSchema? schema, IReadOnlyList<JsonStep> path)
         => path.Aggregate(schema?.Root, (part, step) => step.Property is { } name ? part?.Property(name) : part?.Item(step.Index));
 
     private static IReadOnlyList<CompletionItem> CompleteName(
-        string text, int position, JsonNamePlace place, LooseJsonValue? root, JsonSchemaPart? schema)
+        TemplatedJson json, int position, JsonNamePlace place, LooseJsonValue? root, JsonSchemaPart? schema)
     {
         var taken = place.Object.Properties.Where(p => p != place.Current).Select(p => p.Name).ToHashSet();
         var isQuoted = place.Current?.Quotes > 0;
         var range = place.Current is { } current
-            ? new CompletionRange(isQuoted ? current.NameStart + 1 : current.NameStart, current.NameEnd)
+            ? new CompletionRange(isQuoted ? current.NameStart + 1 : current.NameStart, current.Quotes == 1 ? position : current.NameEnd)
             : new CompletionRange(position, position);
         var hasColon = place.Current?.Colon is not null;
-        var comma = Comma(text, range.To);
+        var comma = Comma(json.Covered, range.To);
 
         var offered = schema is { Properties.Count: > 0 }
             ? schema.Properties.Select(p => new Offer(p.Name, Note(p), ValueSnippet(p.Value), HasChoices(p.Value)))
-            : NamesInSimilarObjects(text, root, place);
+            : NamesInSimilarObjects(json, root, place);
 
         return offered
             .Where(offer => !taken.Contains(offer.Name))
@@ -55,17 +59,17 @@ public static class JsonCompletion
     }
 
     private static IReadOnlyList<CompletionItem> CompleteValue(
-        string text, int position, JsonValuePlace place, LooseJsonValue? root, JsonSchemaPart? schema)
+        TemplatedJson json, int position, JsonValuePlace place, LooseJsonValue? root, JsonSchemaPart? schema)
     {
         var isString = place.Current?.Kind == LooseJsonKind.String;
         var range = place.Current is { } current
-            ? new CompletionRange(isString ? current.Start + 1 : current.Start, current.End)
+            ? new CompletionRange(isString ? current.Start + 1 : current.Start, isString && !current.IsClosed ? position : current.End)
             : new CompletionRange(position, position);
-        var comma = Comma(text, range.To);
+        var comma = Comma(json.Covered, range.To);
 
         var values = schema is { Values.Count: > 0 } ? schema.Values
             : schema is { Types.Count: > 0 } ? []
-            : ValuesOfSameName(text, root, place);
+            : ValuesOfSameName(json, root, place);
 
         return values
             .Where(value => value.Json.Length <= MaxValueLength && (!isString || value.Json.StartsWith('"')))
@@ -90,9 +94,10 @@ public static class JsonCompletion
 
     private static bool HasChoices(JsonSchemaPart value) => value.Values.Count > 1 && Preset(value) is null;
 
-    // The only value it can have, or the one it has unless told otherwise
+    // The only value it can have, or the one it has unless told otherwise. A null says little where another type goes too
     private static string? Preset(JsonSchemaPart value)
         => value.Values is [var first, ..] && (value.Values.Count == 1 || first.Note == "default") && first.Json.Length <= MaxValueLength
+            && (first.Json != "null" || value.Types is [] or ["null"])
             ? first.Json
             : null;
 
@@ -112,7 +117,7 @@ public static class JsonCompletion
     }
 
     // An array's other items, or the other values of the same property, mostly share a shape
-    private static IEnumerable<Offer> NamesInSimilarObjects(string text, LooseJsonValue? root, JsonNamePlace place)
+    private static IEnumerable<Offer> NamesInSimilarObjects(TemplatedJson json, LooseJsonValue? root, JsonNamePlace place)
     {
         var similar = place.Path is [.., { Property: { } name }]
             ? Everything(root).SelectMany(value => value.Properties).Where(p => p.Name == name).Select(p => p.Value)
@@ -122,25 +127,25 @@ public static class JsonCompletion
             .OfType<LooseJsonValue>()
             .Where(value => value != place.Object)
             .SelectMany(value => value.Properties)
-            .Where(property => property.Quotes == 2 && property.Value is not null)
+            .Where(property => property.Quotes == 2 && property.Value is not null && !IsStandIn(json, property.NameStart, property.NameEnd))
             .DistinctBy(property => property.Name)
             .Select(property => new Offer(property.Name, null, property.Value!.Kind switch
             {
-                LooseJsonKind.String => "\"$1\"",
+                LooseJsonKind.String when !IsStandIn(json, property.Value.Start, property.Value.End) => "\"$1\"",
                 LooseJsonKind.Object => "{$1}",
                 LooseJsonKind.Array => "[$1]",
                 _ => "$1"
             }));
     }
 
-    private static IEnumerable<JsonSchemaValue> ValuesOfSameName(string text, LooseJsonValue? root, JsonValuePlace place)
+    private static IEnumerable<JsonSchemaValue> ValuesOfSameName(TemplatedJson json, LooseJsonValue? root, JsonValuePlace place)
         => place.Path is [.., { Property: { } name }]
             ? Everything(root)
                 .SelectMany(value => value.Properties)
                 .Where(property => property != place.Property && property.Name == name)
                 .Select(property => property.Value)
                 .Where(value => value is { IsClosed: true, Kind: LooseJsonKind.String or LooseJsonKind.Scalar })
-                .Select(value => new JsonSchemaValue(text[value!.Start..value.End]))
+                .Select(value => new JsonSchemaValue(json.Text[value!.Start..value.End]))
                 .DistinctBy(value => value.Json)
             : [];
 

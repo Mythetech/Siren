@@ -54,7 +54,7 @@ public sealed class JsonSchema
 
     private void Collect(JsonElement schema, List<JsonElement> parts, HashSet<string> followed)
     {
-        if (schema.ValueKind != JsonValueKind.Object || parts.Count == MaxParts)
+        if (schema.ValueKind != JsonValueKind.Object || parts.Count >= MaxParts)
             return;
 
         if (schema.TryGetProperty("$ref", out var reference) && reference.ValueKind == JsonValueKind.String)
@@ -64,7 +64,8 @@ public sealed class JsonSchema
                 Collect(target, parts, followed);
         }
 
-        parts.Add(schema);
+        if (parts.Count < MaxParts)
+            parts.Add(schema);
 
         foreach (var combination in Combinations)
         {

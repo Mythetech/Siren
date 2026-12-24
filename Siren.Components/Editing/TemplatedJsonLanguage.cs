@@ -48,7 +48,7 @@ public sealed class TemplatedJsonLanguage : IFormattingProvider, IDiagnosticsPro
         Children = [.. symbol.Children.Select(child => Uncover(child, text))]
     };
 
-    private static async ValueTask<T> RunAsync<T>(
+    internal static async ValueTask<T> RunAsync<T>(
         DocumentSnapshot snapshot, Func<TemplatedJson, DocumentSnapshot, Task<T>> work, CancellationToken cancellationToken)
     {
         return snapshot.Text.Length <= QuickLength
