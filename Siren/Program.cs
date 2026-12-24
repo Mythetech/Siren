@@ -141,6 +141,7 @@ namespace Siren
 
             services.AddRuntimeEnvironment(environment);
 
+            services.AddSingleton<MockBodyRenderer>();
             services.AddSirenComponents<HistoryService, CollectionsService, VariablesService, AppDataService, MockServerService>();
 
             services.AddSirenMcp();
@@ -180,6 +181,7 @@ namespace Siren
             services.AddHttpClient();
             services.AddMessageBus();
 
+            services.AddSingleton<MockBodyRenderer>();
             services.AddSirenComponents<HistoryService, CollectionsService, VariablesService, AppDataService, MockServerService>();
             services.AddDesktopSettingsStorage("Siren");
 
