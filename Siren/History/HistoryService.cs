@@ -16,6 +16,9 @@ namespace Siren.History
 
         private List<HistoryRecord>? _history;
 
+        // History is read in the background while a send adds to it, and the first read opens the database file
+        private readonly Lock _gate = new();
+
         public ILogger<HistoryService> Logger => _logger;
 
         public event Action<List<HistoryRecord>>? HistoryRecordsChanged;
@@ -30,19 +33,22 @@ namespace Siren.History
 
         public void AddHistoryRecord(HistoryRecord record)
         {
-            _history ??= LoadHistory();
-
-            try
+            lock (_gate)
             {
-                _history.Add(record);
+                _history ??= LoadHistory();
 
-                HistoryRepository.UpsertHistoryRecord(record);
+                try
+                {
+                    _history.Add(record);
 
-                HistoryRecordsChanged?.Invoke(_history);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error upserting history record");
+                    HistoryRepository.UpsertHistoryRecord(record);
+
+                    HistoryRecordsChanged?.Invoke(_history);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error upserting history record");
+                }
             }
 
             _logger.LogInformation("Added history record");
@@ -50,26 +56,32 @@ namespace Siren.History
 
         public List<HistoryRecord> GetHistory()
         {
-            _history ??= LoadHistory();
+            lock (_gate)
+            {
+                _history ??= LoadHistory();
 
-            return _history.OrderByDescending(x => x.Timestamp).ToList();
+                return _history.OrderByDescending(x => x.Timestamp).ToList();
+            }
         }
 
         public void DeleteAllHistoryRecords()
         {
-            _history ??= LoadHistory();
-
-            try
+            lock (_gate)
             {
-                _history.Clear();
+                _history ??= LoadHistory();
 
-                HistoryRepository.DeleteAllHistoryRecords();
+                try
+                {
+                    _history.Clear();
 
-                HistoryRecordsChanged?.Invoke(_history);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error deleting all history records");
+                    HistoryRepository.DeleteAllHistoryRecords();
+
+                    HistoryRecordsChanged?.Invoke(_history);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error deleting all history records");
+                }
             }
 
             _logger.LogInformation("Deleted all history records");

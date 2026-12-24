@@ -1,0 +1,5 @@
+/* Takes the room the row has left over, and in a narrow panel no more than this. */
+.history-address {
+    width: 143px;
+    min-width: 100%;
+}

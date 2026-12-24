@@ -4,7 +4,7 @@
 @if (!string.IsNullOrWhiteSpace(Tooltip))
 {
     <MudTooltip Text="@Tooltip" Color="@Color" Placement="@Placement">
-        <MudIconButton Class="@Class" Color="@Color" OnClick="@OnClick" ChildContent="@ChildContent" Style="@Style"
+        <MudIconButton aria-label="@Tooltip" Class="@Class" Color="@Color" OnClick="@OnClick" ChildContent="@ChildContent" Style="@Style"
                        Icon="@Icon" Size="@Size" Disabled="@Disabled" Variant="@Variant" />
     </MudTooltip>
 }

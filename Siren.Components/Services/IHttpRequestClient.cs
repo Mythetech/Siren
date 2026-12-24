@@ -224,6 +224,10 @@ namespace Siren.Components.Services
                 TotalDuration = stopwatch.Elapsed
             };
 
+            // Read before Headers, which splits the values it understands into parts
+            var allHeaders = response.Headers.NonValidated.Concat(response.Content.Headers.NonValidated)
+                .ToDictionary(h => h.Key, h => h.Value.ToList());
+
             result ??= new RequestResult
             {
                 HttpStatusCode = response.StatusCode,
@@ -232,6 +236,7 @@ namespace Siren.Components.Services
                 Duration = stopwatch.Elapsed,
                 ResponseContent = response.Content,
                 Headers = response.Headers.ToDictionary(h => h.Key, h => h.Value.FirstOrDefault()),
+                AllHeaders = allHeaders,
                 ActualRequestHeaders = actualRequestHeaders,
                 NetworkInfo = networkInfo,
                 Timeline = timeline
@@ -332,6 +337,7 @@ namespace Siren.Components.Services
 
             var record = new HistoryRecord()
             {
+                Timestamp = result.ReceivedAt,
                 HttpMethod = req.Method,
                 RequestId = req.Id,
                 RequestUri = req.RequestUri,

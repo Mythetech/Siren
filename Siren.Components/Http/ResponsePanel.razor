@@ -1,4 +1,5 @@
 ﻿@using Microsoft.Extensions.Logging
+@using Siren.Components.Http.Comparison
 @using Siren.Components.Settings
 @using Siren.Components.Http.Models
 @using Siren.Components.Http.Headers
@@ -9,10 +10,10 @@
         <SirenIcon Icon="@SirenIcons.Response" Color="Color.Inherit"/>
         <SirenText Typo="Typo.h6" Color="Color.Inherit">Response</SirenText>
         <PanelViewDropdown T="ResponsePanelViewType"
-                           Value="@_panelViewType"
-                           ValueChanged="@HandlePanelViewTypeChanged"
+                           Value="@PanelState.View"
+                           ValueChanged="@PanelState.Show"
                            Items="@_panelViewTypes" />
-        @if (_panelViewType == ResponsePanelViewType.Body)
+        @if (PanelState.View == ResponsePanelViewType.Body)
         {
             <SirenToggleGroup T="ResponseViewType"
                               Value="@_currentViewType"
@@ -41,20 +42,20 @@
                                  ResponseSize="@Tab.Response.ResponseSize"
                                  DisplayText="@GetSizeDisplayText()" />
         }
-        @if (_panelViewType == ResponsePanelViewType.Body && _currentViewType == ResponseViewType.Json)
+        @if (PanelState.View == ResponsePanelViewType.Body && _currentViewType == ResponseViewType.Json)
         {
             <SirenIconButton Icon="@SirenIcons.Format" Size="Size.Small" Tooltip="Format"
                              OnClick="@(async () => await FormatDocumentAsync())"/>
             <SirenIconButton Icon="@SirenIcons.Search" Size="Size.Small" Tooltip="Search"
                              OnClick="@(async () => await OpenSearchAsync())"/>
         }
-        @if (_panelViewType == ResponsePanelViewType.Body)
+        @if (PanelState.View == ResponsePanelViewType.Body)
         {
             <SirenIconButton Icon="@SirenIcons.Copy" Size="Size.Small" Tooltip="Copy" OnClick="Copy"/>
         }
     </SirenStack>
 
-    @if (_panelViewType == ResponsePanelViewType.Body)
+    @if (PanelState.View == ResponsePanelViewType.Body)
     {
         @if (_currentViewType == ResponseViewType.Json)
         {
@@ -73,7 +74,7 @@
             <HtmlViewer HtmlContent="@ResponseText" BaseUrl="@(Tab.Request?.RequestUri)"/>
         }
     }
-    else if (_panelViewType == ResponsePanelViewType.Headers)
+    else if (PanelState.View == ResponsePanelViewType.Headers)
     {
         <HeadersEditor Headers="@ResponseHeaderRows()"
                        ReadOnly="true"
@@ -81,12 +82,18 @@
                        ShowSystemHeaders="true"
                        ShowAddButton="false" />
     }
+    else if (PanelState.View == ResponsePanelViewType.Compare)
+    {
+        <ResponseComparisonView Tab="@Tab" />
+    }
 </SirenStack>
 
 @code {
     [Inject] SirenAppState AppState { get; set; } = default!;
 
     [Inject] RequestTabsState Tabs { get; set; } = default!;
+
+    [Inject] ResponsePanelState PanelState { get; set; } = default!;
 
     [Inject] IJsApiService JsApiService { get; set; } = default!;
 
@@ -98,7 +105,6 @@
 
     public SirenEditor _editor { get; set; } = default!;
 
-    private ResponsePanelViewType _panelViewType = ResponsePanelViewType.Body;
     private readonly ResponsePanelViewType[] _panelViewTypes = Enum.GetValues<ResponsePanelViewType>();
     private List<HeaderModel> _responseHeaders = new();
     private RequestResult? _responseHeadersSource;
@@ -114,6 +120,8 @@
     {
         Tabs.ActiveTabChanged += HandleTabChanged;
         Tabs.ResponseChanged += HandleTabChanged;
+        Tabs.BaselineChanged += HandleTabChanged;
+        PanelState.ViewChanged += HandleViewChanged;
         AppState.OnDarkModeChanged += HandleDarkModeChanged;
         Settings.SettingsChanged += HandleSettingsChanged;
     }
@@ -122,11 +130,18 @@
     {
         Tabs.ActiveTabChanged -= HandleTabChanged;
         Tabs.ResponseChanged -= HandleTabChanged;
+        Tabs.BaselineChanged -= HandleTabChanged;
+        PanelState.ViewChanged -= HandleViewChanged;
         AppState.OnDarkModeChanged -= HandleDarkModeChanged;
         Settings.SettingsChanged -= HandleSettingsChanged;
     }
 
     private void HandleTabChanged(SirenNetworkRequest tab)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleViewChanged()
     {
         InvokeAsync(StateHasChanged);
     }
@@ -157,8 +172,6 @@
         var totalSize = Tab.Response.ResponseSize.Body + Tab.Response.ResponseSize.Headers;
         return FormattingUtils.FormatSize(totalSize, Settings.SizeDisplay);
     }
-
-    private void HandlePanelViewTypeChanged(ResponsePanelViewType newViewType) => _panelViewType = newViewType;
 
     private void HandleViewTypeChanged(ResponseViewType newViewType) => _currentViewType = newViewType;
 

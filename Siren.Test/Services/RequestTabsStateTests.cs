@@ -1,5 +1,6 @@
 using Shouldly;
 using Siren.Components.Http;
+using Siren.Components.Http.Comparison;
 using Siren.Components.Http.Models;
 using Siren.Test.Infrastructure;
 
@@ -405,6 +406,68 @@ public class RequestTabsStateTests
         state.Active.Response.ShouldBeSameAs(response);
         state.Active.DisplayText.ShouldBe("{}");
         recorder.Response.ShouldBe(1);
+    }
+
+    [Fact(DisplayName = "A tab keeps the response its newest one replaced, and where that came from")]
+    public void SetResponse_KeepsThePreviousResponse()
+    {
+        var state = CreateState();
+        var id = state.Active.Id;
+        var (first, second) = (new RequestResult(), new RequestResult());
+        var origin = new ResponseOrigin("GET", "https://api.example.com/users", DateTimeOffset.UnixEpoch);
+
+        first.ResponseContent = new StringContent("body");
+
+        state.SetResponse(id, first, "", origin);
+        state.Active.Previous.ShouldBeNull();
+        first.ResponseContent.ShouldNotBeNull();
+        state.SetResponse(id, second, "");
+        first.ResponseContent.ShouldBeNull();
+
+        state.Active.Previous.ShouldBe(new ReceivedResponse(first, origin));
+        state.Active.Origin.ShouldBeNull();
+
+        state.SetResponse(id, new RequestResult(), "");
+        state.Active.Previous.ShouldBe(new ReceivedResponse(second, null));
+    }
+
+    [Fact(DisplayName = "A chosen baseline stays through new responses until it is cleared")]
+    public void CompareWith_StaysThroughNewResponses()
+    {
+        var state = CreateState();
+        var id = state.Active.Id;
+        var baseline = new ReceivedResponse(new RequestResult(), null);
+        var changes = new List<SirenNetworkRequest>();
+        state.BaselineChanged += changes.Add;
+
+        state.CompareWith(id, baseline);
+        state.CompareWith(id, baseline);
+        state.SetResponse(id, new RequestResult(), "");
+        state.SetResponse(id, new RequestResult(), "");
+
+        state.Active.Baseline.ShouldBeSameAs(baseline);
+        changes.ShouldBe([state.Active]);
+
+        state.CompareWith(id, null);
+        state.Active.Baseline.ShouldBeNull();
+        changes.Count.ShouldBe(2);
+    }
+
+    [Fact(DisplayName = "A duplicated tab compares with the same responses")]
+    public void Duplicate_KeepsComparedResponses()
+    {
+        var state = CreateState();
+        var id = state.Active.Id;
+        state.SetResponse(id, new RequestResult(), "");
+        state.SetResponse(id, new RequestResult(), "", new ResponseOrigin("GET", "https://api.example.com/users", DateTimeOffset.UnixEpoch));
+        state.CompareWith(id, new ReceivedResponse(new RequestResult(), null));
+        var source = state.Active;
+
+        var copy = state.Duplicate(id).ShouldNotBeNull();
+
+        copy.Previous.ShouldBe(source.Previous.ShouldNotBeNull());
+        copy.Baseline.ShouldBe(source.Baseline.ShouldNotBeNull());
+        copy.Origin.ShouldBe(source.Origin.ShouldNotBeNull());
     }
 
     [Fact(DisplayName = "Storing a response for a closed tab does nothing")]
