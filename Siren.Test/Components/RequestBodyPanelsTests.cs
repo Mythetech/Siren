@@ -201,4 +201,13 @@ public class RequestBodyPanelsTests : TestContext
 
         cut.Find(".sr-only").TextContent.ShouldBe("Not sent: a later row has the same name");
     }
+
+    [Fact(DisplayName = "The not sent mark keeps its place in the row while it is not shown")]
+    public void NotSentMark_KeepsItsPlaceWhileHidden()
+    {
+        var cut = RenderComponent<NotSentMark>(p => p.Add(x => x.Shown, false));
+
+        cut.FindComponent<MudIcon>();
+        cut.Find(".invisible").QuerySelector(".sr-only").ShouldNotBeNull();
+    }
 }
