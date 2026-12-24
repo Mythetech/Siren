@@ -84,7 +84,7 @@ public class CollectionsPanelTests : TestContext
         Services.GetRequiredService<ISnackbar>().ShownSnackbars.Count().ShouldBe(1);
     }
 
-    [Fact(DisplayName = "Adding the current request adds the body as it is typed now")]
+    [Fact(DisplayName = "Adding the current request adds the body as it is typed now, from the tab it was asked for in")]
     public async Task AddCurrentRequest_CommitsTheBodyFirst()
     {
         var collection = _collections.CreateCollection("Shop", null);
@@ -93,6 +93,7 @@ public class CollectionsPanelTests : TestContext
         {
             (collection.Requests ?? []).ShouldBeEmpty();
             _tabs.SetRawBody(typed.Id, typed.Request!, "typed");
+            _tabs.OpenNew();
         });
         var cut = RenderLoadedPanel();
         await cut.InvokeAsync(() => cut.FindComponent<CollectionCard>().Instance.CollectionCardClicked.InvokeAsync(collection));

@@ -35,10 +35,15 @@ public class MenuCommandProviderTests : TestContext
         variables.GetEnvironments().Returns([]);
 
         _tabs = this.AddRequestTabs(TestState.Settings(http => http.DefaultHttpMethod = "POST"));
-        // Stands in for the request panel, whose editor hands over the last typed text when it is asked to commit
+        // Stands in for the request panel, whose editor hands over the last typed text when it is asked to commit, and
+        // for a person who goes to another tab meanwhile
         _bus.PublishAsync(Arg.Any<CommitRequestEdits>())
             .Returns(Task.CompletedTask)
-            .AndDoes(_ => _tabs.SetRawBody(_tabs.Active.Id, _tabs.Active.Request!, TypedBody));
+            .AndDoes(_ =>
+            {
+                _tabs.SetRawBody(_tabs.Active.Id, _tabs.Active.Request!, TypedBody);
+                _tabs.OpenNew();
+            });
 
         var pluginState = new PluginState();
         Services.AddSingleton(_bus);
