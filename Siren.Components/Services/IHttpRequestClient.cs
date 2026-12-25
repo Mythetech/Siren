@@ -120,6 +120,10 @@ namespace Siren.Components.Services
 
             var handler = new SocketsHttpHandler
             {
+                // Siren follows redirects and keeps cookies itself
+                AllowAutoRedirect = false,
+                UseCookies = false,
+
                 // Read from the connection, because macOS can hold a lookup of its own name for a permission prompt
                 ConnectCallback = async (context, token) =>
                 {
@@ -181,7 +185,7 @@ namespace Siren.Components.Services
             try
             {
                 phaseStopwatch.Restart();
-                response = await client.SendAsync(httpRequestMessage, HttpCompletionOption.ResponseHeadersRead, ct);
+                response = await SendFollowingRedirectsAsync(client, request!, httpRequestMessage, ct);
                 waitingForResponse = phaseStopwatch.Elapsed;
 
                 // Only the headers have arrived, so the body is still a network read that has to stay cancellable
@@ -269,6 +273,58 @@ namespace Siren.Components.Services
             CreateHistoryRecord(request, result, sc);
 
             return result;
+        }
+
+        private async Task<HttpResponseMessage> SendFollowingRedirectsAsync(
+            HttpClient client, HttpRequest request, HttpRequestMessage message, CancellationToken ct)
+        {
+            var keepCredentials = true;
+
+            for (var followed = 0; ; followed++)
+            {
+                var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct);
+
+                if (followed == Redirects.Limit || Redirects.TargetOf(response, message.RequestUri!) is not { } target)
+                    return response;
+
+                _cookieService.ParseCookies(response);
+
+                // Once dropped they stay dropped, even when a later redirect leads back
+                keepCredentials = keepCredentials && Redirects.IsSameOrigin(message.RequestUri!, target);
+                message = CreateRedirected(request, message, response.StatusCode, target, keepCredentials);
+                response.Dispose();
+            }
+        }
+
+        private HttpRequestMessage CreateRedirected(
+            HttpRequest request, HttpRequestMessage previous, HttpStatusCode status, Uri target, bool keepCredentials)
+        {
+            var method = Redirects.MethodAfter(status, previous.Method);
+            var message = new HttpRequestMessage(method, target)
+            {
+                Content = method == previous.Method ? previous.Content : null
+            };
+
+            foreach (var header in previous.Headers.NonValidated)
+            {
+                // Which stored cookies belong on the request depends on where it goes
+                if (Is(header.Key, CookieHeader) || (message.Content is null && Is(header.Key, "Transfer-Encoding")))
+                    continue;
+
+                message.Headers.TryAddWithoutValidation(header.Key,
+                    keepCredentials ? header.Value : Redirects.ValuesForAnotherOrigin(header.Key, header.Value, Typed(header.Key)));
+            }
+
+            if (keepCredentials)
+                message.Headers.TryAddWithoutValidation(CookieHeader, Typed(CookieHeader));
+
+            AddCookiesToRequest(message);
+            return message;
+
+            static bool Is(string name, string other) => string.Equals(name, other, StringComparison.OrdinalIgnoreCase);
+
+            IReadOnlyList<string> Typed(string name)
+                => (request.Headers ?? []).Where(header => Is(header.Key, name)).Select(header => header.Value).ToList();
         }
 
         protected internal virtual Task<IPAddress[]> ResolveHostAsync(string host, CancellationToken ct)

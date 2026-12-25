@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -20,7 +21,16 @@ public sealed class EchoHostFixture : IAsyncLifetime
     private WebApplication? _app;
     private readonly ConcurrentDictionary<string, HeldResponse> _held = new();
 
+    private int _redirects;
+
     public string BaseUrl { get; private set; } = "";
+
+    /// <summary>
+    /// This host under another name, which makes it another origin.
+    /// </summary>
+    public string OtherOrigin => BaseUrl.Replace("127.0.0.1", "localhost");
+
+    public int RedirectsServed => Volatile.Read(ref _redirects);
 
     /// <summary>
     /// Reserves a URL on the given route whose response the host holds back until the test releases it.
@@ -44,6 +54,14 @@ public sealed class EchoHostFixture : IAsyncLifetime
         _app.MapGet("/slow", SlowHandlerAsync);
         _app.MapGet("/slow-body", SlowBodyHandlerAsync);
         _app.MapGet("/abort", AbortHandler);
+        _app.MapMethods("/redirect", SupportedVerbs, (HttpContext ctx) =>
+        {
+            Interlocked.Increment(ref _redirects);
+            ctx.Response.StatusCode = int.Parse(ctx.Request.Query["status"].ToString());
+            ctx.Response.Headers.SetCookie = "hop=1; Path=/";
+            if (ctx.Request.Query.TryGetValue("to", out var to))
+                ctx.Response.Headers.Location = to == "self" ? ctx.Request.GetEncodedUrl() : to.ToString();
+        });
         _app.MapGet("/plain", (HttpContext ctx) => ctx.Response.WriteAsync("plain text, not JSON"));
         _app.MapGet("/cookies", (HttpContext ctx) =>
         {
