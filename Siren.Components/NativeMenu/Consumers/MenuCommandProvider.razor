@@ -14,6 +14,8 @@
 @using Mythetech.Framework.Infrastructure.Files
 @using Mythetech.Framework.Infrastructure.Plugins
 @using Mythetech.Framework.Infrastructure.Plugins.Components
+@using Mythetech.Framework.Infrastructure.Plugins.Installation
+@using AddNotification = Mythetech.Framework.Infrastructure.Commands.AddNotification
 @implements IConsumer<NewRequest>
 @implements IConsumer<SaveActiveRequest>
 @implements IConsumer<SaveActiveResponse>
@@ -46,7 +48,7 @@
     [Inject] private ICurlGenerator CurlGenerator { get; set; } = default!;
     [Inject] private IFileOpenService FileOpenService { get; set; } = default!;
     [Inject] private PluginState PluginState { get; set; } = default!;
-    [Inject] private PluginLoader PluginLoader { get; set; } = default!;
+    [Inject] private IPluginInstaller PluginInstaller { get; set; } = default!;
     [Inject] private IJsApiService JsApiService { get; set; } = default!;
     [Inject] private ILogger<MenuCommandProvider> Logger { get; set; } = default!;
     [Inject] private PluginMenuCallbackRegistry PluginCallbackRegistry { get; set; } = default!;
@@ -352,16 +354,18 @@
         {
             var files = await FileOpenService.OpenFileAsync(
                 title: "Select Plugin DLL",
+                multiSelect: true,
                 filters: [new FileFilter("Plugin DLLs", ["*.dll"])]);
 
             if (files.Length == 0) return;
 
             foreach (var dllPath in files)
             {
-                var pluginInfo = PluginLoader.LoadPlugin(dllPath);
-                if (pluginInfo is not null)
+                var result = await PluginInstaller.ImportFromFileAsync(dllPath);
+                if (!result.Succeeded)
                 {
-                    await PluginState.RegisterPluginAsync(pluginInfo);
+                    var text = files.Length > 1 ? $"{Path.GetFileName(dllPath)}: {result.Message}" : result.Message;
+                    await Bus.PublishAsync(new AddNotification(text, Severity.Error));
                 }
             }
         });
