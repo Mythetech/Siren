@@ -1,57 +1,28 @@
-﻿using LiteDB;
-using Microsoft.Extensions.Logging;
+﻿using Microsoft.Extensions.Logging;
 using Siren.Components.History;
+using Siren.Infrastructure;
 
 namespace Siren.History
 {
-    internal static class HistoryRepository
+    internal sealed class HistoryRepository(SirenDatabase database)
     {
-        private static readonly string DatabaseName = "siren.db";
+        public void UpsertHistoryRecord(HistoryRecord record) =>
+            database.Run(db => db.GetCollection<PersistentHistoryRecord>().Insert(PersistentHistoryRecord.Create(record)));
 
-        private static string GetPath()
+        public List<HistoryRecord> GetHistoryRecords(ILogger? logger = null) => database.Run(db =>
         {
-            return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        }
-
-        private static LiteDatabase GetDatabase()
-        {
-            return new LiteDatabase(Path.Combine(GetPath(), DatabaseName));
-        }
-
-        public static void UpsertHistoryRecord(HistoryRecord record)
-        {
-            using var db = GetDatabase();
-            var collection = db.GetCollection<PersistentHistoryRecord>();
-
-            collection.Insert(PersistentHistoryRecord.Create(record));
-        }
-
-        public static List<HistoryRecord> GetHistoryRecords(ILogger? logger = null)
-        {
-            using var db = GetDatabase();
-            var collection = db.GetCollection<PersistentHistoryRecord>();
-
-            var records = new List<HistoryRecord>();
-
             try
             {
-                records = collection.FindAll().Select(x => x.ToHistoryRecord()).ToList();
+                return db.GetCollection<PersistentHistoryRecord>().FindAll().Select(x => x.ToHistoryRecord()).ToList();
             }
-            catch(Exception ex)
+            catch (Exception ex)
             {
                 logger?.LogError(ex, "Error loading history records from database");
+                return [];
             }
+        });
 
-            return records;
-        }
-
-        public static void DeleteAllHistoryRecords()
-        {
-            using var db = GetDatabase();
-            var collection = db.GetCollection<PersistentHistoryRecord>();
-
-            collection.DeleteAll();
-        }
+        public void DeleteAllHistoryRecords() =>
+            database.Run(db => db.GetCollection<PersistentHistoryRecord>().DeleteAll());
     }
 }
-

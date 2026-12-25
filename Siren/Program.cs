@@ -144,6 +144,7 @@ namespace Siren
 
             services.AddRuntimeEnvironment(environment);
 
+            services.AddSingleton(sp => new SirenDatabase(SirenDatabase.DefaultPath, sp.GetRequiredService<ILogger<SirenDatabase>>()));
             services.AddSingleton<MockBodyRenderer>();
             services.AddSirenComponents<HistoryService, CollectionsService, VariablesService, AppDataService, MockServerService>();
 
@@ -182,6 +183,7 @@ namespace Siren
             services.AddHttpClient();
             services.AddMessageBus();
 
+            services.AddSingleton(sp => new SirenDatabase(SirenDatabase.DefaultPath, sp.GetRequiredService<ILogger<SirenDatabase>>()));
             services.AddSingleton<MockBodyRenderer>();
             services.AddSirenComponents<HistoryService, CollectionsService, VariablesService, AppDataService, MockServerService>();
             services.AddDesktopSettingsStorage("Siren");

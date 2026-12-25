@@ -1,17 +1,19 @@
 ﻿using System;
-using LiteDB;
 using Microsoft.Extensions.Logging;
 using Siren.Components.History;
+using Siren.Infrastructure;
 
 namespace Siren.History
 {
     public class HistoryService : IHistoryService
     {
         private readonly ILogger<HistoryService> _logger;
+        private readonly HistoryRepository _repository;
 
-        public HistoryService(ILogger<HistoryService> logger)
+        public HistoryService(ILogger<HistoryService> logger, SirenDatabase database)
         {
             _logger = logger;
+            _repository = new HistoryRepository(database);
         }
 
         private List<HistoryRecord>? _history;
@@ -28,7 +30,7 @@ namespace Siren.History
             if (_history != null)
                 return _history;
 
-            return _history = HistoryRepository.GetHistoryRecords(_logger);
+            return _history = _repository.GetHistoryRecords(_logger);
         }
 
         public void AddHistoryRecord(HistoryRecord record)
@@ -41,7 +43,7 @@ namespace Siren.History
                 {
                     _history.Add(record);
 
-                    HistoryRepository.UpsertHistoryRecord(record);
+                    _repository.UpsertHistoryRecord(record);
 
                     HistoryRecordsChanged?.Invoke(_history);
                 }
@@ -74,7 +76,7 @@ namespace Siren.History
                 {
                     _history.Clear();
 
-                    HistoryRepository.DeleteAllHistoryRecords();
+                    _repository.DeleteAllHistoryRecords();
 
                     HistoryRecordsChanged?.Invoke(_history);
                 }
