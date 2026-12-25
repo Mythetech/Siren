@@ -3,6 +3,7 @@ using NSubstitute;
 using Shouldly;
 using Siren.Components.Http;
 using Siren.Components.Http.Models;
+using Siren.Components.RequestContextPanel.Authentication;
 using Siren.Components.Services;
 using Siren.Components.Variables;
 using Siren.Test.Infrastructure;
@@ -14,6 +15,7 @@ public class RequestComposerTests
     private const string Dev = "Dev";
 
     private readonly List<Variable> _variables = [];
+    private readonly RequestAuthenticationState _authentication = new();
     private readonly RequestComposer _composer;
 
     public RequestComposerTests()
@@ -21,7 +23,7 @@ public class RequestComposerTests
         var variableService = Substitute.For<IVariableService>();
         variableService.GetVariables().Returns(_ => _variables.ToList());
 
-        _composer = new RequestComposer(new VariableSubstitutionService(variableService, [new FailingVariableResolver()]));
+        _composer = new RequestComposer(new VariableSubstitutionService(variableService, [new FailingVariableResolver()]), _authentication);
     }
 
     private void Define(string key, string value) => _variables.Add(Variable.Create(key, value, group: Dev));
@@ -213,6 +215,31 @@ public class RequestComposerTests
         template.RawBody.ShouldBe("""{"host":"{{host}}"}""");
         template.Headers.ShouldBe([new KeyValuePair<string, string>("X-Host", "{{host}}")]);
         template.Content.ShouldBeNull();
+    }
+
+    [Fact(DisplayName = "A variable that fails to resolve in the authentication is reported")]
+    public async Task AuthenticationErrors_AreReported()
+    {
+        Define("token", FailingVariableResolver.Value);
+        _authentication.AuthType = AuthenticationType.Bearer;
+        _authentication.AuthParams["token"] = "{{token}}";
+
+        var composed = await ComposeAsync(new HttpRequest { BodyType = RequestBodyType.None });
+
+        composed.ResolutionErrors.ShouldBe([FailingVariableResolver.Error]);
+    }
+
+    [Theory(DisplayName = "Authentication with nothing filled in adds no header")]
+    [InlineData(AuthenticationType.None)]
+    [InlineData(AuthenticationType.Bearer)]
+    [InlineData(AuthenticationType.Basic)]
+    [InlineData(AuthenticationType.ApiKey)]
+    public async Task EmptyAuthentication_IsNotSent(AuthenticationType type)
+    {
+        _authentication.AuthType = type;
+        _authentication.AuthParams["token"] = "";
+
+        (await ComposeAsync(new HttpRequest { BodyType = RequestBodyType.None })).Request.Credential.ShouldBeNull();
     }
 
     // What a saved request looks like once the app has been closed and opened again

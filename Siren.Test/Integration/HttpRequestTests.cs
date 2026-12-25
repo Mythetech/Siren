@@ -22,7 +22,6 @@ public class HttpRequestTests
     private ILogger<HttpRequestClient> _logger;
     private SettingsState _settings;
     private ICookieService _cookieService;
-    private RequestAuthenticationState _authState;
 
     public HttpRequestTests()
     {
@@ -44,15 +43,13 @@ public class HttpRequestTests
 
         _settings = new SettingsState(settingsProvider);
         _cookieService = new CookieService();
-        _authState = new RequestAuthenticationState();
 
         _client = new HttpRequestClient(
             _httpClientFactory,
             _historyService,
             _logger,
             _settings,
-            _cookieService,
-            _authState
+            _cookieService
         );
     }
 

@@ -229,8 +229,7 @@
                 });
             }
 
-            // Add auth header preview if auth is configured
-            AddAuthHeaderPreview();
+            await AddAuthHeaderPreviewAsync();
 
             // Resolve Body
             if (!string.IsNullOrEmpty(Body))
@@ -291,6 +290,8 @@
         public bool HasSecrets { get; set; }
     }
 
+    private const string Pending = "{{pending}}";
+
     private static readonly System.Text.RegularExpressions.Regex DynamicVarRegex =
         new(@"\{\{\$\w+\}\}", System.Text.RegularExpressions.RegexOptions.Compiled);
 
@@ -314,82 +315,39 @@
             return input;
 
         // Replace {{$varname}} patterns with {{pending}}
-        return DynamicVarRegex.Replace(input, "{{pending}}");
+        return DynamicVarRegex.Replace(input, Pending);
     }
 
     /// <summary>
-    /// Adds auth header preview based on configured authentication
+    /// Adds the header authentication sends, built the same way as when the request is sent.
     /// </summary>
-    private void AddAuthHeaderPreview()
+    private async Task AddAuthHeaderPreviewAsync()
     {
-        if (AuthType == AuthenticationType.None)
+        var credential = await RequestCredential.CreateAsync(AuthType, AuthParams, async entered =>
+        {
+            var result = await VariableSubstitutionService.SubstituteVariablesAsync(
+                ReplaceDynamicVarsWithPending(entered), Environment, maskSecrets: !_showSecrets);
+            _errors.AddRange(result.Errors);
+            return result.Value;
+        });
+
+        if (credential is null)
             return;
 
-        string headerValue;
-        bool hasSecrets = false;
-        bool hasDynamicVars = false;
+        // Encoded together, so nothing of either can be shown before both are known
+        var isPending = AuthType == AuthenticationType.Basic
+            ? ContainsDynamicVars(AuthParams.GetValueOrDefault("username", "")) || ContainsDynamicVars(AuthParams.GetValueOrDefault("password", ""))
+            : credential.Parameter == Pending;
 
-        switch (AuthType)
+        // It replaces an Authorization header that was typed
+        if (credential.Scheme is not null)
+            _resolvedHeaders.RemoveAll(h => string.Equals(h.Key, credential.HeaderName, StringComparison.OrdinalIgnoreCase));
+
+        _resolvedHeaders.Insert(0, new ResolvedHeader
         {
-            case AuthenticationType.Bearer:
-                var token = AuthParams.GetValueOrDefault("token", "");
-                hasDynamicVars = ContainsDynamicVars(token);
-                var processedToken = ReplaceDynamicVarsWithPending(token);
-                hasSecrets = !string.IsNullOrEmpty(token) && !hasDynamicVars;
-                headerValue = $"Bearer {(hasSecrets && !_showSecrets ? "********" : (string.IsNullOrEmpty(processedToken) ? "{{pending}}" : processedToken))}";
-                _resolvedHeaders.Insert(0, new ResolvedHeader
-                {
-                    Key = "Authorization",
-                    Value = headerValue,
-                    HasSecrets = hasSecrets
-                });
-                break;
-
-            case AuthenticationType.Basic:
-                var username = ReplaceDynamicVarsWithPending(AuthParams.GetValueOrDefault("username", ""));
-                var password = ReplaceDynamicVarsWithPending(AuthParams.GetValueOrDefault("password", ""));
-                hasDynamicVars = ContainsDynamicVars(AuthParams.GetValueOrDefault("username", "")) ||
-                                 ContainsDynamicVars(AuthParams.GetValueOrDefault("password", ""));
-                hasSecrets = !hasDynamicVars;
-                headerValue = _showSecrets && !hasDynamicVars
-                    ? $"Basic {Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{username}:{password}"))}"
-                    : (hasDynamicVars ? $"Basic {{{{pending}}}}" : "Basic ********");
-                _resolvedHeaders.Insert(0, new ResolvedHeader
-                {
-                    Key = "Authorization",
-                    Value = headerValue,
-                    HasSecrets = hasSecrets
-                });
-                break;
-
-            case AuthenticationType.ApiKey:
-                var apiKeyHeader = ReplaceDynamicVarsWithPending(AuthParams.GetValueOrDefault("header", "X-API-Key"));
-                var apiKeyValue = AuthParams.GetValueOrDefault("value", "");
-                hasDynamicVars = ContainsDynamicVars(apiKeyValue);
-                var processedApiKeyValue = ReplaceDynamicVarsWithPending(apiKeyValue);
-                hasSecrets = !string.IsNullOrEmpty(apiKeyValue) && !hasDynamicVars;
-                _resolvedHeaders.Insert(0, new ResolvedHeader
-                {
-                    Key = apiKeyHeader,
-                    Value = hasSecrets && !_showSecrets ? "********" : processedApiKeyValue,
-                    HasSecrets = hasSecrets
-                });
-                break;
-
-            case AuthenticationType.OAuth2:
-                // OAuth2 tokens are typically generated at send time
-                _resolvedHeaders.Insert(0, new ResolvedHeader
-                {
-                    Key = "Authorization",
-                    Value = "Bearer {{pending}}",
-                    HasSecrets = false
-                });
-                break;
-        }
-
-        if (hasSecrets)
-        {
-            _hasAnySecrets = true;
-        }
+            Key = credential.HeaderName,
+            Value = isPending ? $"{credential.Scheme} {Pending}".TrimStart() : credential.HeaderValue,
+            HasSecrets = !isPending && credential.Parameter != ""
+        });
     }
 }

@@ -12,6 +12,7 @@ using Siren.Components.Http;
 using Siren.Components.Http.Commands;
 using Siren.Components.Http.Comparison;
 using Siren.Components.Http.Models;
+using Siren.Components.RequestContextPanel.Authentication;
 using Siren.Components.Services;
 using Siren.Components.SessionStats;
 using Siren.Components.Settings;
@@ -34,6 +35,7 @@ public class RequestSenderTests : IClassFixture<EchoHostFixture>
     private readonly SessionStatsState _stats = new();
     private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
     private readonly List<Variable> _variables = [];
+    private readonly RequestAuthenticationState _authentication = new();
     private readonly IRequestComposer _composer;
     private readonly RequestSender _sender;
 
@@ -45,7 +47,7 @@ public class RequestSenderTests : IClassFixture<EchoHostFixture>
 
         var variableService = Substitute.For<IVariableService>();
         variableService.GetVariables().Returns(_ => _variables.ToList());
-        _composer = new RequestComposer(new VariableSubstitutionService(variableService, [new FailingVariableResolver()]));
+        _composer = new RequestComposer(new VariableSubstitutionService(variableService, [new FailingVariableResolver()]), _authentication);
 
         _sender = CreateSender();
     }
@@ -127,6 +129,52 @@ public class RequestSenderTests : IClassFixture<EchoHostFixture>
         await CreateSender(client: TestHttpRequestClient.Create(_settings, history)).SendAsync(tab.Id);
 
         ReceivedResponse.From(record.ShouldNotBeNull()).ShouldNotBeNull().Origin.ShouldBe(tab.Origin.ShouldNotBeNull());
+    }
+
+    public static TheoryData<AuthenticationType, string, string, string, string, string, string> Credentials => new()
+    {
+        { AuthenticationType.Bearer, "token", "{{token}}", "", "", "Authorization", "Bearer s3cret" },
+        { AuthenticationType.Basic, "username", "{{user}}", "password", "{{token}}", "Authorization", $"Basic {Convert.ToBase64String("ada:s3cret"u8)}" },
+        { AuthenticationType.Basic, "username", "{{user}}", "", "", "Authorization", $"Basic {Convert.ToBase64String("ada:"u8)}" },
+        { AuthenticationType.ApiKey, "apiKeyName", "X-{{user}}", "apiKeyValue", "{{token}}", "X-ada", "s3cret" },
+    };
+
+    [Theory(DisplayName = "Variables in the authentication are filled in when the request is sent")]
+    [MemberData(nameof(Credentials))]
+    public async Task Authentication_IsSentWithItsVariables(
+        AuthenticationType type, string firstName, string first, string secondName, string second, string header, string expected)
+    {
+        _appState.ActiveEnvironment = Dev;
+        _variables.Add(Variable.Create("token", "s3cret", group: Dev));
+        _variables.Add(Variable.Create("user", "ada", group: Dev));
+        _authentication.AuthType = type;
+        _authentication.AuthParams[firstName] = first;
+        if (secondName != "")
+            _authentication.AuthParams[secondName] = second;
+        var tab = OpenTab(EchoUrl);
+
+        (await SendAsync(tab)).ShouldBe(SendOutcome.Completed);
+
+        using var echo = JsonDocument.Parse(tab.Response.ShouldNotBeNull().ResponseText);
+        echo.RootElement.GetProperty("headers").GetProperty(header).GetString().ShouldBe(expected);
+    }
+
+    [Fact(DisplayName = "The request kept in the history does not hold the credential")]
+    public async Task SavedRequest_HasNoCredential()
+    {
+        var history = Substitute.For<IHistoryService>();
+        HistoryRecord? record = null;
+        history.AddHistoryRecord(Arg.Do<HistoryRecord>(added => record = added));
+        _appState.ActiveEnvironment = Dev;
+        _variables.Add(Variable.Create("token", "s3cret", group: Dev));
+        _authentication.AuthType = AuthenticationType.Bearer;
+        _authentication.AuthParams["token"] = "{{token}}";
+
+        await CreateSender(client: TestHttpRequestClient.Create(_settings, history)).SendAsync(OpenTab(EchoUrl).Id);
+
+        var request = record.ShouldNotBeNull().Request.ShouldNotBeNull();
+        LiteDB.BsonMapper.Global.ToDocument(request).ToString().ShouldNotContain("s3cret");
+        request.Copy().Credential.ShouldBeNull();
     }
 
     [Fact(DisplayName = "A request whose file is gone is not sent, and the message names the file")]

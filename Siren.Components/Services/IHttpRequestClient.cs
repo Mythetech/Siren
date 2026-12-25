@@ -25,19 +25,17 @@ namespace Siren.Components.Services
         private readonly ILogger<HttpRequestClient> _logger;
         private readonly SettingsState _settings;
         private readonly ICookieService _cookieService;
-        private readonly RequestAuthenticationState _authState;
 
         // CancellationTokenSource cannot time anything longer than this
         private static readonly TimeSpan LongestTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
-        public HttpRequestClient(IHttpClientFactory httpClientFactory, IHistoryService historyService, ILogger<HttpRequestClient> logger, SettingsState settings, ICookieService cookieService, RequestAuthenticationState authState)
+        public HttpRequestClient(IHttpClientFactory httpClientFactory, IHistoryService historyService, ILogger<HttpRequestClient> logger, SettingsState settings, ICookieService cookieService)
         {
             _httpClientFactory = httpClientFactory;
             _historyService = historyService;
             _logger = logger;
             _settings = settings;
             _cookieService = cookieService;
-            _authState = authState;
         }
 
         public async Task<RequestResult> SendHttpRequestAsync(HttpRequest request, CancellationToken ct)
@@ -160,7 +158,7 @@ namespace Siren.Components.Services
 
             AddSystemHeadersToRequest(httpRequestMessage);
             AddCookiesToRequest(httpRequestMessage);
-            AddAuthenticationToRequest(httpRequestMessage);
+            AddAuthenticationToRequest(httpRequestMessage, request?.Credential);
 
             var actualRequestHeaders = CaptureActualRequestHeaders(httpRequestMessage, client);
 
@@ -423,34 +421,15 @@ namespace Siren.Components.Services
             }
         }
 
-        private void AddAuthenticationToRequest(HttpRequestMessage request)
+        private static void AddAuthenticationToRequest(HttpRequestMessage message, RequestCredential? credential)
         {
-            switch (_authState.AuthType)
-            {
-                case AuthenticationType.Bearer:
-                    if (_authState.AuthParams.TryGetValue("token", out var token))
-                    {
-                        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-                    }
-                    break;
+            if (credential is null)
+                return;
 
-                case AuthenticationType.Basic:
-                    if (_authState.AuthParams.TryGetValue("username", out var username) &&
-                        _authState.AuthParams.TryGetValue("password", out var password))
-                    {
-                        var credentials = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{username}:{password}"));
-                        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", credentials);
-                    }
-                    break;
-
-                case AuthenticationType.ApiKey:
-                    if (_authState.AuthParams.TryGetValue("apiKeyName", out var keyName) &&
-                        _authState.AuthParams.TryGetValue("apiKeyValue", out var keyValue))
-                    {
-                        request.Headers.Add(keyName, keyValue);
-                    }
-                    break;
-            }
+            if (credential.Scheme is null)
+                message.Headers.Add(credential.HeaderName, credential.Parameter);
+            else
+                message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(credential.Scheme, credential.Parameter);
         }
 
         private void AddSystemHeadersToRequest(HttpRequestMessage request)

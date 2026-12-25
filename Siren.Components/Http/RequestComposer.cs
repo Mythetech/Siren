@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using Siren.Components.Http.Models;
+using Siren.Components.RequestContextPanel.Authentication;
 using Siren.Components.Services;
 
 namespace Siren.Components.Http;
@@ -7,8 +8,8 @@ namespace Siren.Components.Http;
 public interface IRequestComposer
 {
     /// <summary>
-    /// Builds the request that goes on the wire from a tab's request: variables are substituted and
-    /// the body is turned into content. The template is left as it is.
+    /// Builds the request that goes on the wire from a tab's request: variables are substituted, the
+    /// body is turned into content and the authentication is added. The template is left as it is.
     /// </summary>
     Task<ComposedRequest> ComposeAsync(HttpRequest template, string? environment);
 }
@@ -25,10 +26,12 @@ public class RequestComposer : IRequestComposer
     private const string FilePartName = "file";
 
     private readonly IVariableSubstitutionService _variables;
+    private readonly RequestAuthenticationState _authentication;
 
-    public RequestComposer(IVariableSubstitutionService variables)
+    public RequestComposer(IVariableSubstitutionService variables, RequestAuthenticationState authentication)
     {
         _variables = variables;
+        _authentication = authentication;
     }
 
     public async Task<ComposedRequest> ComposeAsync(HttpRequest template, string? environment)
@@ -120,6 +123,7 @@ public class RequestComposer : IRequestComposer
             Content = content!,
             BodyType = template.BodyType,
             RawBody = template.RawBody ?? "",
+            Credential = await RequestCredential.CreateAsync(_authentication.AuthType, _authentication.AuthParams, ResolveAsync),
         };
 
         return new ComposedRequest(request, errors.Distinct().ToList());
