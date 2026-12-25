@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Siren.Components.MockServer;
 using Siren.Components.MockServer.Models;
+using Siren.Infrastructure;
 
 namespace Siren.MockServer;
 
@@ -11,6 +12,7 @@ public class MockServerService : IMockServerService, IDisposable
 {
     private readonly ILogger<MockServerService> _logger;
     private readonly MockBodyRenderer _bodies;
+    private readonly MockServerRepository _repository;
 
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -34,10 +36,11 @@ public class MockServerService : IMockServerService, IDisposable
     public event Action<MockServerConfiguration>? ConfigurationChanged;
     public event Action? ConfigurationsChanged;
 
-    public MockServerService(ILogger<MockServerService> logger, MockBodyRenderer bodies)
+    public MockServerService(ILogger<MockServerService> logger, MockBodyRenderer bodies, SirenDatabase database)
     {
         _logger = logger;
         _bodies = bodies;
+        _repository = new MockServerRepository(database);
     }
 
     public async Task<MockServerStartResult> StartAsync(Guid? configurationId = null)
@@ -53,11 +56,11 @@ public class MockServerService : IMockServerService, IDisposable
 
             if (configurationId.HasValue)
             {
-                _activeConfig = MockServerRepository.GetConfiguration(configurationId.Value);
+                _activeConfig = _repository.GetConfiguration(configurationId.Value);
             }
             else
             {
-                _activeConfig = MockServerRepository.GetConfigurations().FirstOrDefault();
+                _activeConfig = _repository.GetConfigurations().FirstOrDefault();
             }
 
             if (_activeConfig == null)
@@ -388,15 +391,15 @@ public class MockServerService : IMockServerService, IDisposable
     public MockServerConfiguration? GetActiveConfiguration() => _activeConfig;
 
     public List<MockServerConfiguration> GetConfigurations() =>
-        MockServerRepository.GetConfigurations();
+        _repository.GetConfigurations();
 
     public MockServerConfiguration? GetConfiguration(Guid id) =>
-        MockServerRepository.GetConfiguration(id);
+        _repository.GetConfiguration(id);
 
     public void SaveConfiguration(MockServerConfiguration configuration)
     {
         configuration.ModifiedAt = DateTimeOffset.UtcNow;
-        MockServerRepository.UpsertConfiguration(configuration);
+        _repository.UpsertConfiguration(configuration);
 
         if (_activeConfig?.Id == configuration.Id)
         {
@@ -409,7 +412,7 @@ public class MockServerService : IMockServerService, IDisposable
 
     public void DeleteConfiguration(Guid id)
     {
-        MockServerRepository.DeleteConfiguration(id);
+        _repository.DeleteConfiguration(id);
 
         if (_activeConfig?.Id == id)
         {
@@ -421,7 +424,7 @@ public class MockServerService : IMockServerService, IDisposable
 
     public void SetActiveConfiguration(Guid id)
     {
-        var config = MockServerRepository.GetConfiguration(id);
+        var config = _repository.GetConfiguration(id);
         if (config != null)
         {
             _activeConfig = config;
@@ -437,7 +440,7 @@ public class MockServerService : IMockServerService, IDisposable
             Port = DefaultPort
         };
 
-        MockServerRepository.UpsertConfiguration(config);
+        _repository.UpsertConfiguration(config);
         ConfigurationsChanged?.Invoke();
 
         return config;

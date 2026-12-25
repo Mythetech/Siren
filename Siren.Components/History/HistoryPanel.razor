@@ -15,6 +15,10 @@
 }
 else
 {
+@if (!string.IsNullOrEmpty(HistoryService.ReadProblem))
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="ma-2"><span class="history-problem">@HistoryService.ReadProblem</span></MudAlert>
+}
 <MudTable OnRowMouseEnter="@((args) => _hoveredRecord = args.Item)" OnRowMouseLeave="@(() => _hoveredRecord = null)"
     Virtualize="true" T="HistoryRecord" Height="86dvh" Items="@HistoryRecords" Dense="true" Bordered="false"
     MultiSelection="false" SelectOnRowClick="false" Elevation="0" Class="w-100 siren-table" Striped="false" Hover="true"

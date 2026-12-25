@@ -8,35 +8,25 @@ namespace Siren.Infrastructure;
 /// </summary>
 public class AppDataService : IAppDataService
 {
-    private const string DatabaseName = "siren.db";
+    private readonly SirenDatabase _database;
 
-    private static string GetDatabaseFilePath()
+    public AppDataService(SirenDatabase database)
     {
-        var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return Path.Combine(appDataPath, DatabaseName);
+        _database = database;
     }
 
-    public void PurgeSavedData()
+    public event Action? DataInUse
     {
-        var dbFilePath = GetDatabaseFilePath();
-
-        if (File.Exists(dbFilePath))
-        {
-            File.Delete(dbFilePath);
-        }
+        add => _database.GaveUp += value;
+        remove => _database.GaveUp -= value;
     }
+
+    public void PurgeSavedData() => _database.Delete();
 
     public long GetAppDataSize()
     {
-        var dbFilePath = GetDatabaseFilePath();
-
-        if (File.Exists(dbFilePath))
-        {
-            var fileInfo = new FileInfo(dbFilePath);
-            return fileInfo.Length;
-        }
-
-        return 0;
+        var file = new FileInfo(_database.FilePath);
+        return file.Exists ? file.Length : 0;
     }
 }
 

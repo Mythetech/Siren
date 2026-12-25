@@ -3,3 +3,7 @@
     width: 143px;
     min-width: 100%;
 }
+
+.history-problem {
+    overflow-wrap: anywhere;
+}

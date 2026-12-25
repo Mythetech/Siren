@@ -5,6 +5,7 @@ using Microsoft.OpenApi.Readers;
 using NSubstitute;
 using Shouldly;
 using Siren.Collections;
+using Siren.Infrastructure;
 using Siren.Components.Editing.Json;
 using Siren.Components.Http.Models;
 
@@ -103,7 +104,7 @@ public class OpenApiBodySchemaTests
     {
         var clients = Substitute.For<IHttpClientFactory>();
         clients.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(new Respond(spec)));
-        var service = new CollectionsService(NullLogger<CollectionsService>.Instance, clients);
+        var service = new CollectionsService(NullLogger<CollectionsService>.Instance, clients, new SirenDatabase(Path.Combine(Path.GetTempPath(), "unused.db"), NullLogger<SirenDatabase>.Instance));
 
         return (await service.ImportFromOpenApiSpec("https://api.example.com/openapi.json")).Requests;
     }
