@@ -15,7 +15,7 @@
             <SirenText Typo="Typo.body1">Request Cookies</SirenText>
             <SirenSpacer/>
             <SirenStack Spacing="1">
-                @foreach (var name in CookieNames.In(Tabs.Active.Response?.ActualRequestHeaders.GetValueOrDefault("Cookie")))
+                @foreach (var name in CookieHeader.Pairs(Tabs.Active.Response?.ActualRequestHeaders.GetValueOrDefault(CookieHeader.Name)).Select(CookieHeader.NameOf))
                 {
                     <SirenText>
                         @name

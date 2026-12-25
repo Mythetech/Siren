@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 
 namespace Siren.Components.Services;
@@ -33,6 +34,9 @@ public class CookieService : ICookieService
     private const int CapacityPerDomain = 180;
     private const int LongestCookie = 3 * 4096;
 
+    // A hundred years, in seconds
+    private const long LongestAge = 100L * 365 * 24 * 60 * 60;
+
     private CookieContainer _jar = NewJar();
 
     private static CookieContainer NewJar() => new(Capacity, CapacityPerDomain, LongestCookie);
@@ -56,22 +60,44 @@ public class CookieService : ICookieService
         => cookies.Where(cookie => !cookie.Expired).Select(cookie => WithValue(cookie, Uri.UnescapeDataString(cookie.Value))).ToList();
 
     // The jar refuses some characters that servers do use in values, such as commas, so it holds them escaped
-    private static Cookie WithValue(Cookie cookie, string value) => new()
+    private static Cookie WithValue(Cookie cookie, string value)
     {
-        Name = cookie.Name,
-        Value = value,
-        Domain = cookie.Domain,
-        Path = cookie.Path,
-        Expires = cookie.Expires,
-        Secure = cookie.Secure,
-        HttpOnly = cookie.HttpOnly,
-    };
+        var copy = new Cookie
+        {
+            Name = cookie.Name,
+            Value = value,
+            Expires = cookie.Expires,
+            Secure = cookie.Secure,
+            HttpOnly = cookie.HttpOnly,
+        };
 
-    private void Store(Uri uri, string name, string value, string attributes)
+        // Setting either, even to nothing, stops the jar from taking it from the address
+        if (cookie.Domain != "")
+            copy.Domain = cookie.Domain;
+        if (cookie.Path != "")
+            copy.Path = cookie.Path;
+
+        return copy;
+    }
+
+    public List<Cookie> ParseCookies(HttpResponseMessage response)
+    {
+        if (!response.Headers.TryGetValues("Set-Cookie", out var headers))
+            return [];
+
+        var cookies = headers.Select(Parse).OfType<Cookie>().ToList();
+
+        if (response.RequestMessage?.RequestUri is { } uri)
+            cookies.ForEach(cookie => Store(uri, cookie));
+
+        return cookies;
+    }
+
+    private void Store(Uri uri, Cookie cookie)
     {
         try
         {
-            _jar.SetCookies(uri, $"{name}={Uri.EscapeDataString(value)}{attributes}");
+            _jar.Add(uri, WithValue(cookie, Uri.EscapeDataString(cookie.Value)));
         }
         catch (CookieException)
         {
@@ -79,70 +105,71 @@ public class CookieService : ICookieService
         }
     }
 
-    public List<Cookie> ParseCookies(HttpResponseMessage response)
+    // Like browsers, it ignores an attribute it cannot read and keeps the cookie
+    private static Cookie? Parse(string header)
     {
-        var cookies = new List<Cookie>();
+        var parts = header.Split(';');
+        var nameValue = parts[0].Split('=', 2);
+        if (nameValue.Length != 2 || string.IsNullOrWhiteSpace(nameValue[0]))
+            return null;
 
-        if (response.Headers.TryGetValues("Set-Cookie", out var cookieHeaders))
+        Cookie cookie;
+        try
         {
-            foreach (string header in cookieHeaders)
+            cookie = new Cookie(nameValue[0].Trim(), nameValue[1].Trim());
+        }
+        catch (CookieException)
+        {
+            return null;
+        }
+
+        DateTime? endOfMaxAge = null;
+
+        foreach (var part in parts.Skip(1))
+        {
+            var attribute = part.Split('=', 2);
+            var value = attribute.Length > 1 ? attribute[1].Trim() : "";
+
+            switch (attribute[0].Trim().ToLowerInvariant())
             {
-                try
-                {
-                    var cookie = new Cookie();
-                    var parts = header.Split(';');
-
-                    // Parse the name-value pair
-                    var nameValue = parts[0].Split(new[] { '=' }, 2);
-                    if (nameValue.Length != 2 || string.IsNullOrWhiteSpace(nameValue[0])) 
-                        continue;
-
-                    cookie.Name = nameValue[0].Trim();
-                    cookie.Value = nameValue[1].Trim();
-
-                    // Parse attributes
-                    foreach (var part in parts.Skip(1))
-                    {
-                        var attrParts = part.Split(new[] { '=' }, 2);
-                        var attrName = attrParts[0].Trim().ToLowerInvariant();
-                        var attrValue = attrParts.Length > 1 ? attrParts[1].Trim() : string.Empty;
-
-                        switch (attrName)
-                        {
-                            case "domain":
-                                cookie.Domain = attrValue;
-                                break;
-                            case "path":
-                                cookie.Path = attrValue;
-                                break;
-                            case "expires":
-                                if (DateTimeOffset.TryParse(attrValue, out var expires))
-                                {
-                                    cookie.Expires = expires.LocalDateTime;
-                                }
-                                break;
-                            case "secure":
-                                cookie.Secure = true;
-                                break;
-                            case "httponly":
-                                cookie.HttpOnly = true;
-                                break;
-                        }
-                    }
-
-                    cookies.Add(cookie);
-
-                    if (response.RequestMessage?.RequestUri is { } uri)
-                        Store(uri, cookie.Name, cookie.Value, header[parts[0].Length..]);
-                }
-                catch (CookieException)
-                {
-                    // Skip invalid cookies
-                    continue;
-                }
+                case "domain" when value != "":
+                    cookie.Domain = value;
+                    break;
+                case "path" when value.StartsWith('/') && !value.Contains(','):
+                    cookie.Path = value;
+                    break;
+                case "expires" when ParseDate(value) is { } date:
+                    cookie.Expires = date;
+                    break;
+                case "max-age" when long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var seconds):
+                    endOfMaxAge = seconds <= 0 ? DateTime.UnixEpoch.ToLocalTime() : DateTime.Now.AddSeconds(Math.Min(seconds, LongestAge));
+                    break;
+                case "secure":
+                    cookie.Secure = true;
+                    break;
+                case "httponly":
+                    cookie.HttpOnly = true;
+                    break;
             }
         }
 
-        return cookies;
+        if (endOfMaxAge is { } end)
+            cookie.Expires = end;
+
+        return cookie;
+    }
+
+    private static DateTime? ParseDate(string text)
+    {
+        // Without the day of the week, which is often wrong and never needed
+        var date = text[(text.IndexOf(',') + 1)..].Trim();
+        if (date.EndsWith("UTC", StringComparison.OrdinalIgnoreCase))
+            date = $"{date[..^3]}GMT";
+
+        const DateTimeStyles styles = DateTimeStyles.AssumeUniversal | DateTimeStyles.AllowWhiteSpaces;
+        return DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, styles, out var parsed)
+            || DateTimeOffset.TryParseExact(date, "ddd MMM d HH:mm:ss yyyy", CultureInfo.InvariantCulture, styles, out parsed)
+                ? parsed.LocalDateTime
+                : null;
     }
 }

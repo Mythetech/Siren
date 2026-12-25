@@ -79,9 +79,10 @@ public class RedirectTests : IClassFixture<EchoHostFixture>
     {
         var echo = await EchoAsync(Request("POST", Redirect(status, $"{_host.OtherOrigin}/echo"),
             ("Authorization", "Bearer abc"), ("Proxy-Authorization", "Basic abc"), ("x-api-key", "abc"), ("X-Auth-Token", "abc"),
+            ("X-Access-Passphrase", "abc"), ("X-Access-Sign", "abc"), ("X-Bearer", "abc"), ("X-Pwd", "abc"),
             ("Cookie", "typed=1"), ("Host", "typed.example"), ("X-Tenant", "acme"), ("User-Agent", "typed-agent")));
 
-        foreach (var name in new[] { "Authorization", "Proxy-Authorization", "X-Api-Key", "X-Auth-Token", "Cookie" })
+        foreach (var name in new[] { "Authorization", "Proxy-Authorization", "X-Api-Key", "X-Auth-Token", "Cookie", "X-Access-Passphrase", "X-Access-Sign", "X-Bearer", "X-Pwd" })
             Header(echo, name).ShouldBeNull();
         Header(echo, "Host").ShouldBe(new Uri(_host.OtherOrigin).Authority);
         Header(echo, "X-Tenant").ShouldBe("acme");
@@ -112,6 +113,27 @@ public class RedirectTests : IClassFixture<EchoHostFixture>
 
         Header(echo, "Authorization").ShouldBeNull();
         Header(echo, "Cookie").ShouldBe("hop=1");
+    }
+
+    [Fact(DisplayName = "A cookie the server renews in a redirect replaces the typed one")]
+    public async Task RenewedCookie_ReplacesTheTypedOne()
+    {
+        var echo = await EchoAsync(Request("GET", Redirect(302, "/echo"), ("Cookie", "hop=typed; other=1")));
+
+        Header(echo, "Cookie").ShouldBe("other=1; hop=1");
+    }
+
+    [Fact(DisplayName = "A cookie from the authentication panel is kept within its origin, and shown with the others")]
+    public async Task PanelCookie_IsKept()
+    {
+        _services.Authentication.AuthType = AuthenticationType.ApiKey;
+        _services.Authentication.AuthParams = new() { ["apiKeyName"] = "Cookie", ["apiKeyValue"] = "session=abc" };
+
+        Header(await EchoAsync(Request("GET", Redirect(302, "/echo"))), "Cookie").ShouldBe("session=abc; hop=1");
+        Header(await EchoAsync(Request("GET", Redirect(302, $"{_host.OtherOrigin}/echo"))), "Cookie").ShouldBeNull();
+
+        var shown = await _services.SendAsync(Request("GET", $"{_host.BaseUrl}/echo"));
+        shown.ActualRequestHeaders["Cookie"].ShouldBe("hop=1; session=abc");
     }
 
     [Fact(DisplayName = "Redirects stop at the limit and show the last one")]

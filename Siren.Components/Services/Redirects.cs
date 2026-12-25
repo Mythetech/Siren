@@ -14,7 +14,7 @@ public static class Redirects
 
     // Parts of the names that servers give to headers with credentials
     private static readonly string[] CredentialWords =
-        ["auth", "cookie", "token", "key", "secret", "password", "session", "credential", "signature", "jwt"];
+        ["auth", "bearer", "cookie", "credential", "jwt", "key", "pass", "pwd", "secret", "session", "sign", "token"];
 
     /// <summary>
     /// The address to send to next, or null when the response is not a redirect that can be followed.

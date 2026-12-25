@@ -112,6 +112,39 @@ public class CookieJarTests
         _cookies.GetCookies().ShouldHaveSingleItem().Value.ShouldBe(value);
     }
 
+    [Theory(DisplayName = "An attribute that makes no sense is ignored, and the cookie is kept")]
+    [InlineData("Expires=0")]
+    [InlineData("Expires=Session")]
+    [InlineData("Expires=")]
+    [InlineData("Max-Age=soon")]
+    [InlineData("Domain=")]
+    [InlineData("Path=")]
+    [InlineData("Path=/,b=2")]
+    [InlineData("Max-Age=31536000000")]
+    [InlineData("Max-Age=99999999999999999999")]
+    [InlineData("Expires=Wed, 01-Jan-2098 00:00:00 UTC")]
+    [InlineData("Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=60")]
+    public void OddAttribute_KeepsTheCookie(string attribute)
+    {
+        Receive("https://api.example.com/", $"sid=1; {attribute}");
+
+        _cookies.GetCookies().ShouldHaveSingleItem().Name.ShouldBe("sid");
+    }
+
+    [Theory(DisplayName = "Every common way to write a date ends a cookie")]
+    [InlineData("Thu, 01 Jan 1970 00:00:00 GMT")]
+    [InlineData("Thu, 01-Jan-1970 00:00:01 GMT")]
+    [InlineData("Thu, 01-Jan-70 00:00:00 GMT")]
+    [InlineData("Thu, 01 Jan 1970 00:00:00 UTC")]
+    [InlineData("Mon, 01 Jan 1970 00:00:00 GMT")]
+    [InlineData("Thu Jan  1 00:00:00 1970")]
+    public void PastDate_EndsTheCookie(string date)
+    {
+        Receive("https://api.example.com/", $"sid=1; Expires={date}");
+
+        _cookies.GetCookies().ShouldBeEmpty();
+    }
+
     [Fact(DisplayName = "A long value is kept")]
     public void LongValue_IsKept()
     {

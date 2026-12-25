@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -48,12 +49,18 @@ public sealed class EchoHostFixture : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.RequestHeaderEncodingSelector = _ => Encoding.UTF8;
+            options.ResponseHeaderEncodingSelector = _ => Encoding.UTF8;
+        });
 
         _app = builder.Build();
         _app.MapMethods("/echo", SupportedVerbs, EchoHandlerAsync);
         _app.MapGet("/slow", SlowHandlerAsync);
         _app.MapGet("/slow-body", SlowBodyHandlerAsync);
         _app.MapGet("/abort", AbortHandler);
+        _app.MapGet("/latin-cookie", (HttpContext ctx) => ctx.Response.Headers.SetCookie = "name=José; Path=/");
         _app.MapMethods("/redirect", SupportedVerbs, (HttpContext ctx) =>
         {
             Interlocked.Increment(ref _redirects);
