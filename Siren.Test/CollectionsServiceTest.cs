@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Siren.Collections;
+using Siren.Infrastructure;
 
 namespace Siren.Test
 {
@@ -13,7 +14,7 @@ namespace Siren.Test
         {
             var factory = new NullLoggerFactory();
 
-            _service = new CollectionsService(factory.CreateLogger<CollectionsService>(), new MockClientFactory());
+            _service = new CollectionsService(factory.CreateLogger<CollectionsService>(), new MockClientFactory(), new SirenDatabase(Path.Combine(Path.GetTempPath(), "unused.db"), NullLogger<SirenDatabase>.Instance));
         }
 
         [Theory]

@@ -46,6 +46,20 @@ namespace Siren.Test.Components
             var popover = RenderComponent<MudPopoverProvider>();
         }
 
+        [Theory(DisplayName = "Shows a problem reading the history only when there is one")]
+        [InlineData("The history can't be read", 1)]
+        [InlineData(null, 0)]
+        public void ReadProblem_IsShown(string? problem, int alerts)
+        {
+            _historyService.GetHistory().Returns([]);
+            _historyService.ReadProblem.Returns(problem);
+
+            var cut = RenderComponent<HistoryPanel>();
+
+            cut.WaitForAssertion(() => cut.FindComponents<MudTable<HistoryRecord>>().Should().ContainSingle());
+            cut.FindComponents<MudAlert>().Should().HaveCount(alerts);
+        }
+
         [Fact(DisplayName = "Determines when a history record has data")]
         public void HasHistoryData_ReturnsTrue_WhenHistoryRecordHasData()
         {
