@@ -27,6 +27,8 @@ namespace Siren.Components.Services
         private readonly ICookieService _cookieService;
         private readonly RequestAuthenticationState _authState;
 
+        private const string CookieHeader = "Cookie";
+
         // CancellationTokenSource cannot time anything longer than this
         private static readonly TimeSpan LongestTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
@@ -408,19 +410,16 @@ namespace Siren.Components.Services
 
         private void AddCookiesToRequest(HttpRequestMessage request)
         {
-            var requestUri = request.RequestUri;
+            var typed = request.Headers.NonValidated.TryGetValues(CookieHeader, out var values) ? values.ToList() : [];
+            var typedNames = typed.SelectMany(CookieNames.In).ToHashSet();
+            var stored = _cookieService.GetCookies(request.RequestUri!).Where(c => !typedNames.Contains(c.Name)).Select(c => $"{c.Name}={c.Value}");
 
-            var applicableCookies = _cookieService.GetCookies().Where(c =>
-                (string.IsNullOrEmpty(c.Domain) || c.Domain == requestUri.Host) &&
-                (string.IsNullOrEmpty(c.Path) || requestUri.AbsolutePath.StartsWith(c.Path)) &&
-                (!(c.Expires == default) || c.Expires > DateTimeOffset.Now) &&
-                (!c.Secure || requestUri.Scheme == Uri.UriSchemeHttps));
+            var cookies = string.Join("; ", typed.Concat(stored));
+            if (cookies == "")
+                return;
 
-            if (applicableCookies.Any())
-            {
-                var cookieHeader = string.Join("; ", applicableCookies.Select(c => $"{c.Name}={c.Value}"));
-                request.Headers.Add("Cookie", cookieHeader);
-            }
+            request.Headers.Remove(CookieHeader);
+            request.Headers.TryAddWithoutValidation(CookieHeader, cookies);
         }
 
         private void AddAuthenticationToRequest(HttpRequestMessage request)

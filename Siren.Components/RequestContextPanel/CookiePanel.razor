@@ -15,10 +15,10 @@
             <SirenText Typo="Typo.body1">Request Cookies</SirenText>
             <SirenSpacer/>
             <SirenStack Spacing="1">
-                @foreach (var cookie in CookieService.GetCookies())
+                @foreach (var name in CookieNames.In(Tabs.Active.Response?.ActualRequestHeaders.GetValueOrDefault("Cookie")))
                 {
                     <SirenText>
-                        @cookie.Name
+                        @name
                     </SirenText>
                 }
             </SirenStack>
@@ -37,8 +37,6 @@
 
 
 @code {
-    [Inject] public ICookieService CookieService { get; set; } = default!;
-
     [Inject] public RequestTabsState Tabs { get; set; } = default!;
 
     protected override void OnInitialized()

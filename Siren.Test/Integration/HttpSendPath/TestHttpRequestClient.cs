@@ -15,14 +15,14 @@ internal static class TestHttpRequestClient
     /// Builds the real client with an empty cookie jar and no authentication, over default settings
     /// unless the test supplies its own.
     /// </summary>
-    public static HttpRequestClient Create(SettingsState? settings = null, IHistoryService? history = null)
+    public static HttpRequestClient Create(SettingsState? settings = null, IHistoryService? history = null, ICookieService? cookies = null)
     {
         return new HttpRequestClient(
             Substitute.For<IHttpClientFactory>(),
             history ?? Substitute.For<IHistoryService>(),
             new NullLogger<HttpRequestClient>(),
             settings ?? TestState.Settings(),
-            new CookieService(),
+            cookies ?? new CookieService(),
             new RequestAuthenticationState());
     }
 }

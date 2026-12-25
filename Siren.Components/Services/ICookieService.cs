@@ -2,9 +2,17 @@ using System.Net;
 
 namespace Siren.Components.Services;
 
+/// <summary>
+/// The cookies servers have set since the app started. All tabs share them, as tabs in a browser do.
+/// </summary>
 public interface ICookieService
 {
     public List<Cookie> GetCookies();
+
+    /// <summary>
+    /// The cookies that belong on a request to this address.
+    /// </summary>
+    public List<Cookie> GetCookies(Uri uri);
     
     public void SaveCookie(Cookie cookie);
     
@@ -12,33 +20,65 @@ public interface ICookieService
     
     public void DeleteAllCookies();
     
+    /// <summary>
+    /// Stores the cookies a response sets, and returns them as the server wrote them.
+    /// </summary>
     public List<Cookie> ParseCookies(HttpResponseMessage response);
 }
 
 public class CookieService : ICookieService
 {
-    private List<Cookie> _cookies = [];
-    
-    public List<Cookie> GetCookies()
-    {
-        return _cookies;
-    }
+    // What browsers keep, and three times their size for one cookie because values are escaped
+    private const int Capacity = 3000;
+    private const int CapacityPerDomain = 180;
+    private const int LongestCookie = 3 * 4096;
+
+    private CookieContainer _jar = NewJar();
+
+    private static CookieContainer NewJar() => new(Capacity, CapacityPerDomain, LongestCookie);
+
+    public List<Cookie> GetCookies() => Read(_jar.GetAllCookies());
+
+    public List<Cookie> GetCookies(Uri uri) => Read(_jar.GetCookies(uri));
 
     public void SaveCookie(Cookie cookie)
-    {
-        _cookies.Add(cookie);
-    }
+        => _jar.Add(WithValue(cookie, Uri.EscapeDataString(cookie.Value)));
 
     public void DeleteCookie(string cookieName)
     {
-        _cookies.RemoveAll(x => x.Name == cookieName);
+        foreach (var cookie in _jar.GetAllCookies().Where(x => x.Name == cookieName))
+            cookie.Expired = true;
     }
 
-    public void DeleteAllCookies()
+    public void DeleteAllCookies() => _jar = NewJar();
+
+    private static List<Cookie> Read(CookieCollection cookies)
+        => cookies.Where(cookie => !cookie.Expired).Select(cookie => WithValue(cookie, Uri.UnescapeDataString(cookie.Value))).ToList();
+
+    // The jar refuses some characters that servers do use in values, such as commas, so it holds them escaped
+    private static Cookie WithValue(Cookie cookie, string value) => new()
     {
-        _cookies = [];
+        Name = cookie.Name,
+        Value = value,
+        Domain = cookie.Domain,
+        Path = cookie.Path,
+        Expires = cookie.Expires,
+        Secure = cookie.Secure,
+        HttpOnly = cookie.HttpOnly,
+    };
+
+    private void Store(Uri uri, string name, string value, string attributes)
+    {
+        try
+        {
+            _jar.SetCookies(uri, $"{name}={Uri.EscapeDataString(value)}{attributes}");
+        }
+        catch (CookieException)
+        {
+            // A cookie the server may not set, such as one for another site
+        }
     }
-    
+
     public List<Cookie> ParseCookies(HttpResponseMessage response)
     {
         var cookies = new List<Cookie>();
@@ -58,7 +98,7 @@ public class CookieService : ICookieService
                         continue;
 
                     cookie.Name = nameValue[0].Trim();
-                    cookie.Value = Uri.UnescapeDataString(nameValue[1].Trim());
+                    cookie.Value = nameValue[1].Trim();
 
                     // Parse attributes
                     foreach (var part in parts.Skip(1))
@@ -91,6 +131,9 @@ public class CookieService : ICookieService
                     }
 
                     cookies.Add(cookie);
+
+                    if (response.RequestMessage?.RequestUri is { } uri)
+                        Store(uri, cookie.Name, cookie.Value, header[parts[0].Length..]);
                 }
                 catch (CookieException)
                 {
@@ -98,11 +141,6 @@ public class CookieService : ICookieService
                     continue;
                 }
             }
-        }
-
-        foreach (var cookie in cookies.Where(cookie => !_cookies.Any(x => x.Name == cookie.Name && x.Value == cookie.Value)))
-        {
-            _cookies.Add(cookie);
         }
 
         return cookies;
