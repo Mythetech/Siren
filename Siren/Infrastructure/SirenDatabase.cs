@@ -30,7 +30,9 @@ public sealed class SirenDatabase
 
     public string FilePath { get; }
 
-    private string LogFilePath => Path.ChangeExtension(FilePath, null) + "-log" + Path.GetExtension(FilePath);
+    public string DamagedCopyPath => Beside("-damaged");
+
+    private string LogFilePath => Beside("-log");
 
     /// <summary>
     /// Runs work on the open database. The work must not call back into this class, and must read what it returns to the end.
@@ -53,8 +55,33 @@ public sealed class SirenDatabase
     {
         File.Delete(FilePath);
         File.Delete(LogFilePath);
+        File.Delete(DamagedCopyPath);
         return null;
     });
+
+    /// <summary>
+    /// Copies a file that can't be read, so later writes can't make its data harder to recover. Keeps the first copy.
+    /// </summary>
+    public bool TryKeepDamagedCopy()
+    {
+        try
+        {
+            return InTurn(() =>
+            {
+                if (!File.Exists(DamagedCopyPath))
+                    File.Copy(FilePath, DamagedCopyPath);
+
+                return true;
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            _logger.LogError(ex, "Could not copy the damaged database");
+            return false;
+        }
+    }
+
+    private string Beside(string suffix) => Path.ChangeExtension(FilePath, null) + suffix + Path.GetExtension(FilePath);
 
     private T InTurn<T>(Func<T> work)
     {

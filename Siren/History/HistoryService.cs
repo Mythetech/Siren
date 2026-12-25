@@ -9,10 +9,12 @@ namespace Siren.History
     {
         private readonly ILogger<HistoryService> _logger;
         private readonly HistoryRepository _repository;
+        private readonly SirenDatabase _database;
 
         public HistoryService(ILogger<HistoryService> logger, SirenDatabase database)
         {
             _logger = logger;
+            _database = database;
             _repository = new HistoryRepository(database);
         }
 
@@ -23,6 +25,8 @@ namespace Siren.History
 
         public ILogger<HistoryService> Logger => _logger;
 
+        public string? ReadProblem { get; private set; }
+
         public event Action<List<HistoryRecord>>? HistoryRecordsChanged;
 
         private List<HistoryRecord> LoadHistory()
@@ -30,7 +34,17 @@ namespace Siren.History
             if (_history != null)
                 return _history;
 
-            return _history = _repository.GetHistoryRecords(_logger);
+            _history = _repository.GetHistoryRecords(_logger);
+
+            if (_history == null)
+            {
+                ReadProblem = "Your saved history can't be read, and new requests may not be kept in it.";
+
+                if (_database.TryKeepDamagedCopy())
+                    ReadProblem += $" Siren kept a copy of its data file at {_database.DamagedCopyPath}";
+            }
+
+            return _history ??= [];
         }
 
         public void AddHistoryRecord(HistoryRecord record)

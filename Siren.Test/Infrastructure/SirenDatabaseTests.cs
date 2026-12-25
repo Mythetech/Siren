@@ -127,6 +127,53 @@ public sealed class SirenDatabaseTests : IDisposable
         variables.GetVariables().ShouldHaveSingleItem().Key.ShouldBe("new");
     }
 
+    [Fact(DisplayName = "History that can't be read is reported, and the damaged file is copied once")]
+    public void UnreadableHistory_IsReportedAndCopied()
+    {
+        var database = Open();
+        SaveUnreadableHistory(database);
+        var damaged = File.ReadAllBytes(DatabasePath);
+        var history = History(database);
+
+        history.GetHistory().ShouldBeEmpty();
+
+        history.ReadProblem.ShouldNotBeNull().ShouldContain(database.DamagedCopyPath);
+        File.ReadAllBytes(database.DamagedCopyPath).ShouldBe(damaged);
+
+        new VariablesService(database).CreateVariable(Variable.Create("key", "value"));
+        History(database).GetHistory();
+        File.ReadAllBytes(database.DamagedCopyPath).ShouldBe(damaged);
+    }
+
+    [Fact(DisplayName = "History that can be read reports nothing and copies nothing")]
+    public void ReadableHistory_ReportsNothing()
+    {
+        var database = Open();
+        var history = History(database);
+        history.AddHistoryRecord(new HistoryRecord { RequestUri = "https://example.com" });
+
+        History(database).GetHistory().ShouldHaveSingleItem();
+
+        history.ReadProblem.ShouldBeNull();
+        File.Exists(database.DamagedCopyPath).ShouldBeFalse();
+    }
+
+    [Fact(DisplayName = "Deleting the app data deletes the copy of a damaged file too")]
+    public void Purge_RemovesTheDamagedCopy()
+    {
+        var database = Open();
+        SaveUnreadableHistory(database);
+        History(database).GetHistory();
+
+        new AppDataService(database).PurgeSavedData();
+
+        Directory.GetFiles(_folder).ShouldBeEmpty();
+    }
+
+    // A status that is not a number fails to load, as a record on a damaged page does
+    private static void SaveUnreadableHistory(SirenDatabase database) => database.Run(db =>
+        db.GetCollection(nameof(PersistentHistoryRecord)).Insert(new BsonDocument { ["_id"] = Guid.NewGuid(), ["StatusCode"] = new BsonDocument() }));
+
     [Fact(DisplayName = "A failed operation doesn't keep the database locked")]
     public async Task FailedWork_ReleasesTheDatabase()
     {

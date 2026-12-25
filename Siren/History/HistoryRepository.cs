@@ -9,7 +9,10 @@ namespace Siren.History
         public void UpsertHistoryRecord(HistoryRecord record) =>
             database.Run(db => db.GetCollection<PersistentHistoryRecord>().Insert(PersistentHistoryRecord.Create(record)));
 
-        public List<HistoryRecord> GetHistoryRecords(ILogger? logger = null) => database.Run(db =>
+        /// <summary>
+        /// Reads the history, or returns null when the file opens but its history can't be read.
+        /// </summary>
+        public List<HistoryRecord>? GetHistoryRecords(ILogger? logger = null) => database.Run<List<HistoryRecord>?>(db =>
         {
             try
             {
@@ -18,7 +21,7 @@ namespace Siren.History
             catch (Exception ex)
             {
                 logger?.LogError(ex, "Error loading history records from database");
-                return [];
+                return null;
             }
         });
 
