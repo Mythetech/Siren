@@ -91,10 +91,12 @@
     {
         await InvokeAsync(async () =>
         {
+            var tab = Tabs.Active;
+
             // Text the user has just typed may still be on its way from the editor
             await Bus.PublishAsync(new CommitRequestEdits());
 
-            var request = Tabs.Active.Request;
+            var request = tab.Request;
             if (request == null)
             {
                 Snackbar.Add("No active request to save", Severity.Warning);
@@ -159,10 +161,12 @@
     {
         await InvokeAsync(async () =>
         {
+            var tab = Tabs.Active;
+
             // Text the user has just typed may still be on its way from the editor
             await Bus.PublishAsync(new CommitRequestEdits());
 
-            var request = Tabs.Active.Request;
+            var request = tab.Request;
             if (request == null)
             {
                 Snackbar.Add("No active request to export", Severity.Warning);

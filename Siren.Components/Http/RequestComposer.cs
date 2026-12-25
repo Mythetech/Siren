@@ -22,7 +22,6 @@ public class RequestComposer : IRequestComposer
     private const string DefaultContentType = "application/json";
     private const string FormContentType = "application/x-www-form-urlencoded";
     private const string MultipartContentType = "multipart/form-data";
-    private const string ContentTypeHeader = "Content-Type";
     private const string FilePartName = "file";
 
     private readonly IVariableSubstitutionService _variables;
@@ -77,11 +76,7 @@ public class RequestComposer : IRequestComposer
             }
             case RequestBodyType.Raw:
             {
-                var contentTypeRow = (template.Headers ?? []).FirstOrDefault(h =>
-                    string.Equals(h.Key, ContentTypeHeader, StringComparison.OrdinalIgnoreCase));
-                if (contentTypeRow.Key != null)
-                    contentType = contentTypeRow.Value;
-
+                contentType = RawBodyContent.ContentTypeOf(template);
                 content = RawBodyContent.Create(await ResolveAsync(template.RawBody), contentType);
                 break;
             }

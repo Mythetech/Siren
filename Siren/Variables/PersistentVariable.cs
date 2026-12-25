@@ -17,8 +17,11 @@ namespace Siren.Variables
             };
         }
 
+        // LiteDB reads an empty text back as null
         public Variable ToVariable()
         {
+            Key ??= "";
+            Value ??= "";
             return this;
         }
     }

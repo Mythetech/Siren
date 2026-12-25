@@ -1,0 +1,15 @@
+@using Mythetech.Editor
+@using Siren.Components.Infrastructure.Keyboard
+@using Siren.Components.Variables
+
+<div class="body-editor">
+    <MtCodeEditor @ref="_editor"
+                  Document="@Document"
+                  Language="@_language.Kind"
+                  Options="@_options"
+                  AppKeys="@KeyboardShortcutsService.EditorAppKeys"
+                  Completions="@_language"
+                  Hover="@_language"
+                  Formatting="@_language"
+                  DocumentSymbols="@_language" />
+</div>

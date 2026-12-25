@@ -1,3 +1,4 @@
+@using Siren.Components.Variables
 @inherits SirenBaseComponent
 
 <div class="tokenized-input-container @Class" style="@Style">
@@ -133,9 +134,6 @@
         await _inputRef.FocusAsync();
     }
 
-    private static readonly System.Text.RegularExpressions.Regex VarPattern =
-        new(@"\{\{(\$?\w+(?::\S+)?)\}\}", System.Text.RegularExpressions.RegexOptions.Compiled);
-
     private static List<TokenSegment> Tokenize(string? text)
     {
         if (string.IsNullOrEmpty(text))
@@ -144,22 +142,22 @@
         var segments = new List<TokenSegment>();
         var lastIndex = 0;
 
-        foreach (System.Text.RegularExpressions.Match match in VarPattern.Matches(text))
+        foreach (var reference in VariableReferences.Find(text))
         {
-            if (match.Index > lastIndex)
+            if (reference.Start > lastIndex)
             {
                 segments.Add(new TokenSegment(
-                    text.Substring(lastIndex, match.Index - lastIndex),
+                    text.Substring(lastIndex, reference.Start - lastIndex),
                     TokenSegmentType.Text,
                     null));
             }
 
             segments.Add(new TokenSegment(
-                match.Value,
+                text.Substring(reference.Start, reference.Length),
                 TokenSegmentType.Variable,
-                match.Groups[1].Value));
+                reference.Name));
 
-            lastIndex = match.Index + match.Length;
+            lastIndex = reference.End;
         }
 
         if (lastIndex < text.Length)

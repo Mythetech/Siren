@@ -4,14 +4,13 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Siren.Components.MockServer;
 using Siren.Components.MockServer.Models;
-using Siren.Components.Services;
 
 namespace Siren.MockServer;
 
 public class MockServerService : IMockServerService, IDisposable
 {
     private readonly ILogger<MockServerService> _logger;
-    private readonly IVariableSubstitutionService _variableSubstitution;
+    private readonly MockBodyRenderer _bodies;
 
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -35,10 +34,10 @@ public class MockServerService : IMockServerService, IDisposable
     public event Action<MockServerConfiguration>? ConfigurationChanged;
     public event Action? ConfigurationsChanged;
 
-    public MockServerService(ILogger<MockServerService> logger, IVariableSubstitutionService variableSubstitution)
+    public MockServerService(ILogger<MockServerService> logger, MockBodyRenderer bodies)
     {
         _logger = logger;
-        _variableSubstitution = variableSubstitution;
+        _bodies = bodies;
     }
 
     public async Task<MockServerStartResult> StartAsync(Guid? configurationId = null)
@@ -218,7 +217,7 @@ public class MockServerService : IMockServerService, IDisposable
                     }
                 }
 
-                var body = _variableSubstitution.SubstituteVariables(endpoint.Response.Body);
+                var body = await _bodies.RenderAsync(endpoint.Response.Body);
                 var bodyBytes = Encoding.UTF8.GetBytes(body);
                 response.ContentLength64 = bodyBytes.Length;
                 await response.OutputStream.WriteAsync(bodyBytes);

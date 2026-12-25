@@ -47,9 +47,8 @@ public class ResponseComparisonViewTests : TestContext
         Services.AddSingleton(_history);
         Services.AddSingleton<IResponseComparer, ResponseComparer>();
         Services.AddSingleton<ISavedResponses, SavedResponses>();
-        Services.AddMythetechEditor();
+        this.AddEditors();
         Services.AddLogging();
-        this.AddReadyJsGuards();
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddMudServices();
         Services.AddSingleton(observers);

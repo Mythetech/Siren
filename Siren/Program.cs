@@ -144,6 +144,7 @@ namespace Siren
 
             services.AddRuntimeEnvironment(environment);
 
+            services.AddSingleton<MockBodyRenderer>();
             services.AddSirenComponents<HistoryService, CollectionsService, VariablesService, AppDataService, MockServerService>();
 
             services.AddSirenMcp();
@@ -165,8 +166,6 @@ namespace Siren
                 .WithSmokeCheck<DatabaseSmokeCheck>()
                 .WithSmokeCheck<EditorScriptsSmokeCheck>();
 
-            services.AddJsGuards();
-
             // Native menu services
             services.AddSingleton<INativeMenuService, NativeMenuService>();
             services.AddSingleton<INativeMenuCommandDispatcher, NativeMenuCommandDispatcher>();
@@ -183,6 +182,7 @@ namespace Siren
             services.AddHttpClient();
             services.AddMessageBus();
 
+            services.AddSingleton<MockBodyRenderer>();
             services.AddSirenComponents<HistoryService, CollectionsService, VariablesService, AppDataService, MockServerService>();
             services.AddDesktopSettingsStorage("Siren");
 
