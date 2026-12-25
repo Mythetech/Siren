@@ -1,4 +1,5 @@
 ﻿@using Siren.Components.Http
+@using Siren.Components.Http.Headers
 @using Siren.Components.Http.Models
 @implements IDisposable
 @{ RefreshRows(); }
@@ -38,6 +39,7 @@
                             <EditTemplate>
                                 <MudTextField Value="@context.Item.Key"
                                               ValueChanged="@((string? key) => SetKey(context.Item, key))"
+                                              Immediate="true"
                                               Disabled="@context.Item.IsSystemHeader"
                                               Class="w-100"/>
                             </EditTemplate>
@@ -53,6 +55,7 @@
                             <EditTemplate>
                                 <MudTextField Value="@context.Item.Value"
                                               ValueChanged="@((string? value) => SetValue(context.Item, value))"
+                                              Immediate="true"
                                               Disabled="@context.Item.IsSystemHeader"
                                               Class="w-100"/>
                             </EditTemplate>
@@ -241,7 +244,7 @@
 
     private SirenNetworkRequest NetworkRequest => Tabs.Active;
 
-    private Guid _rowsTabId;
+    private HttpRequest? _rowsRequest;
 
     [Inject]
     public IJsApiService JsApiService { get; set; } = default!;
@@ -277,56 +280,21 @@
     // row keeps its place and a row that is blank or switched off, which the tab does not record, stays.
     private void RefreshRows()
     {
-        if (_rowsTabId != NetworkRequest.Id)
-        {
-            // Rows that are blank or switched off belong to the tab they were typed in
-            _rowsTabId = NetworkRequest.Id;
-            requestHeaders = new();
-        }
-
         var headers = NetworkRequest.Request?.Headers ?? [];
-        if (!SentHeaders().SequenceEqual(headers))
-            MergeHeaders(headers);
+
+        if (!ReferenceEquals(_rowsRequest, NetworkRequest.Request))
+        {
+            // Rows that are blank or switched off belong to the request they were typed in
+            _rowsRequest = NetworkRequest.Request;
+            requestHeaders = headers.ToViewModel();
+        }
+        else if (!HeaderRowSync.InStep(requestHeaders, headers))
+        {
+            requestHeaders = HeaderRowSync.Merge(requestHeaders, headers);
+        }
 
         responseHeaders = NetworkRequest.Response?.Headers?.ToViewModel() ?? new();
         UpdateAllHeaders();
-    }
-
-    // Only for headers that were changed somewhere else. The panel's own edits reach the tab in the
-    // handler that makes them, so they never get here.
-    private void MergeHeaders(List<KeyValuePair<string, string>> headers)
-    {
-        var newHeaders = headers.ToViewModel();
-        var existingHeadersByKey = new Dictionary<string, HeaderModel>(StringComparer.OrdinalIgnoreCase);
-        foreach (var header in requestHeaders.Where(h => !string.IsNullOrWhiteSpace(h.Key)))
-        {
-            // Two rows can share a name. The first keeps its row, and the merge must not throw while rendering.
-            existingHeadersByKey.TryAdd(header.Key!, header);
-        }
-
-        var mergedHeaders = new List<HeaderModel>();
-
-        foreach (var newHeader in newHeaders)
-        {
-            var keyLower = newHeader.Key?.ToLowerInvariant();
-            if (keyLower != null && existingHeadersByKey.TryGetValue(keyLower, out var existingHeader))
-            {
-                existingHeader.Value = newHeader.Value;
-                mergedHeaders.Add(existingHeader);
-                existingHeadersByKey.Remove(keyLower);
-            }
-            else
-            {
-                mergedHeaders.Add(newHeader);
-            }
-        }
-
-        foreach (var remainingHeader in existingHeadersByKey.Values)
-        {
-            mergedHeaders.Add(remainingHeader);
-        }
-
-        requestHeaders = mergedHeaders;
     }
 
     private void UpdateAllHeaders()
@@ -446,11 +414,7 @@
         UpdateAllHeaders();
     }
 
-    private IEnumerable<KeyValuePair<string, string>> SentHeaders() => requestHeaders
-        .Where(x => !string.IsNullOrWhiteSpace(x.Key) && x.Enabled)
-        .Select(x => new KeyValuePair<string, string>(x.Key!, x.Value ?? ""));
-
-    private void SyncToNetworkRequest() => Tabs.SetHeaders(NetworkRequest.Id, SentHeaders());
+    private void SyncToNetworkRequest() => Tabs.SetHeaders(NetworkRequest.Id, HeaderRowSync.SentHeaders(requestHeaders));
 
 }
 

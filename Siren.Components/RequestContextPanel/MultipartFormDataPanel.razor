@@ -42,7 +42,8 @@
                             <MudBlazor.PropertyColumn Property="x => x.Key" Title="Key">
                                 <EditTemplate>
                                     <SirenStack Row="true" Class="w-100 hover-zone">
-                                        <MudTextField Value="@context.Item.Key" ValueChanged="@((string? key) => SetKey(context.Item, key))" />
+                                        <MudTextField Value="@context.Item.Key" ValueChanged="@((string? key) => SetKey(context.Item, key))" Immediate="true" />
+                                        <NotSentMark Shown="@formDataEntries.IsShadowed(context.Item)" />
                                     </SirenStack>
                                 </EditTemplate>
                             </MudBlazor.PropertyColumn>
@@ -50,7 +51,7 @@
                             <MudBlazor.PropertyColumn Property="x => x.Value" Title="Value">
                                 <EditTemplate>
                                     <SirenStack Row="true" Class="w-100 hover-zone">
-                                        <MudTextField Value="@context.Item.Value" ValueChanged="@((string? value) => SetValue(context.Item, value))" />
+                                        <MudTextField Value="@context.Item.Value" ValueChanged="@((string? value) => SetValue(context.Item, value))" Immediate="true" />
                                     </SirenStack>
                                 </EditTemplate>
                             </MudBlazor.PropertyColumn>
@@ -165,7 +166,7 @@
 
     private List<DictionaryViewModel> formDataEntries = new();
     private List<BinaryAttachment> attachments = new();
-    private Guid _rowsTabId;
+    private HttpRequest? _rowsRequest;
 
     protected override void OnParametersSet()
     {
@@ -179,17 +180,17 @@
             attachments = NetworkRequest.Request.BinaryAttachments.ToList();
         }
 
-        // The field rows are the panel's working copy. They are rebuilt only for another tab, or when the
+        // The field rows are the panel's working copy. They are rebuilt only for another request, or when the
         // tab's fields were changed somewhere else. Otherwise the same row objects stay, because the grid
         // keys a row by its object and a new one would throw away the cell that has just taken focus.
         var formData = NetworkRequest?.Request?.FormData;
         if (NetworkRequest == null || formData == null)
             return;
 
-        if (_rowsTabId == NetworkRequest.Id && formDataEntries.HoldSameEntries(formData))
+        if (ReferenceEquals(_rowsRequest, NetworkRequest.Request) && formDataEntries.HoldSameEntries(formData))
             return;
 
-        _rowsTabId = NetworkRequest.Id;
+        _rowsRequest = NetworkRequest.Request;
         formDataEntries = formData.ToViewModel();
     }
 
