@@ -1,0 +1,23 @@
+@using Siren.Components.Services
+@implements IDisposable
+
+@code {
+    [Inject]
+    protected IAppDataService AppData { get; set; } = default!;
+
+    [Inject]
+    protected ISnackbar Snackbar { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        AppData.DataInUse += ShowNotice;
+    }
+
+    private void ShowNotice() =>
+        Snackbar.AddSirenError("Siren's saved data is in use, maybe by another copy of Siren. Your last change may not be saved.");
+
+    public void Dispose()
+    {
+        AppData.DataInUse -= ShowNotice;
+    }
+}

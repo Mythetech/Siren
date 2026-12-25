@@ -1,10 +1,10 @@
 ﻿using System;
-using LiteDB;
 using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi.Models;
 using Siren.Components.Collections;
 using Siren.Components.Http;
 using Siren.Components.Http.Models;
+using Siren.Infrastructure;
 
 namespace Siren.Collections
 {
@@ -16,14 +16,19 @@ namespace Siren.Collections
 
         private readonly ILogger<CollectionsService> _logger;
         private readonly IHttpClientFactory _factory;
+        private readonly CollectionsRepository _repository;
 
-        public CollectionsService(ILogger<CollectionsService> logger, IHttpClientFactory factory)
+        public CollectionsService(ILogger<CollectionsService> logger, IHttpClientFactory factory, SirenDatabase database)
         {
             _logger = logger;
             _factory = factory;
+            _repository = new CollectionsRepository(database);
         }
 
         private List<Collection>? _collections;
+
+        // The MCP server adds requests from its own thread while the panel reads and saves them
+        private readonly Lock _gate = new();
 
         public ILogger<CollectionsService> Logger => _logger;
 
@@ -34,34 +39,40 @@ namespace Siren.Collections
             if (_collections != null)
                 return _collections;
 
-            return _collections = CollectionsRepository.GetCollections();
+            return _collections = _repository.GetCollections();
         }
 
         private void AddCollection(Collection collection)
         {
-            _collections ??= LoadCollections();
-
-            try
+            lock (_gate)
             {
-                _collections.Add(collection);
+                _collections ??= LoadCollections();
 
-                CollectionsRepository.UpsertCollection(collection);
+                try
+                {
+                    _collections.Add(collection);
 
-                CollectionsChanged?.Invoke(_collections);
+                    _repository.UpsertCollection(collection);
+
+                    CollectionsChanged?.Invoke(_collections);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error upserting collection");
+                }
+
+                _logger.LogInformation("Added collection");
             }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error upserting collection");
-            }
-
-            _logger.LogInformation("Added collection");
         }
 
         public List<Collection> GetCollections()
         {
-            _collections ??= LoadCollections();
+            lock (_gate)
+            {
+                _collections ??= LoadCollections();
 
-            return _collections.OrderByDescending(x => x.Id).ToList();
+                return _collections.OrderByDescending(x => x.Id).ToList();
+            }
         }
 
         public Collection CreateCollection(string name, HttpRequest[]? requests)
@@ -75,78 +86,96 @@ namespace Siren.Collections
 
         public void AddRequestToCollection(Guid id, HttpRequest req)
         {
-            var collection = _collections.FirstOrDefault(c => c.Id == id);
-
-            if (collection != null)
+            lock (_gate)
             {
-                collection.Requests ??= new();
-                collection.Requests.Add(req);
-                CollectionsRepository.UpsertCollection(collection);
+                var collection = _collections.FirstOrDefault(c => c.Id == id);
+
+                if (collection != null)
+                {
+                    collection.Requests ??= new();
+                    collection.Requests.Add(req);
+                    _repository.UpsertCollection(collection);
+                }
             }
         }
 
         public void RemoveRequestFromCollection(Guid id, Guid requestId)
         {
-            if (_collections == null)
+            lock (_gate)
             {
-                _logger.LogWarning("Tried to remove collection but no collections exist, {CollectionId}", id);
-                return;
-            }
-
-            var collection = _collections.FirstOrDefault(c => c.Id == id);
-
-            if (collection == null)
-            {
-                _logger.LogError("Collection does not exist {CollectionId}", id);
-            }
-
-            if (collection != null && collection?.Requests?.Count > 0)
-            {
-                var request = collection.Requests.FirstOrDefault(r => r.Id == requestId);
-
-                if (request != null)
+                if (_collections == null)
                 {
-                    collection.Requests.Remove(request);
-                    CollectionsRepository.UpsertCollection(collection);
+                    _logger.LogWarning("Tried to remove collection but no collections exist, {CollectionId}", id);
+                    return;
+                }
+
+                var collection = _collections.FirstOrDefault(c => c.Id == id);
+
+                if (collection == null)
+                {
+                    _logger.LogError("Collection does not exist {CollectionId}", id);
+                }
+
+                if (collection != null && collection?.Requests?.Count > 0)
+                {
+                    var request = collection.Requests.FirstOrDefault(r => r.Id == requestId);
+
+                    if (request != null)
+                    {
+                        collection.Requests.Remove(request);
+                        _repository.UpsertCollection(collection);
+                    }
                 }
             }
         }
 
         public Collection GetCollection(Guid id)
         {
-            return _collections.FirstOrDefault(c => c.Id == id);
+            lock (_gate)
+            {
+                return _collections.FirstOrDefault(c => c.Id == id);
+            }
         }
 
         public void DeleteCollection(Guid id)
         {
-            var collection = _collections.FirstOrDefault(c => c.Id == id);
-
-            if (collection != null)
+            lock (_gate)
             {
-                _collections.Remove(collection);
-                CollectionsRepository.DeleteCollection(id);
+                var collection = _collections.FirstOrDefault(c => c.Id == id);
+
+                if (collection != null)
+                {
+                    _collections.Remove(collection);
+                    _repository.DeleteCollection(id);
+                }
             }
         }
 
         public void DeleteCollections()
         {
-            _collections = new();
+            lock (_gate)
+            {
+                _collections = new();
 
-            CollectionsRepository.DeleteCollections();
+                _repository.DeleteCollections();
+            }
         }
 
         public void UpdateCollection(Collection collection)
         {
-            var existingCollection = _collections.FirstOrDefault(c => c.Id == collection.Id);
-
-            if (existingCollection != null)
+            lock (_gate)
             {
-                existingCollection.Name = collection.Name;
-                existingCollection.Requests = collection.Requests;
+                var existingCollection = _collections.FirstOrDefault(c => c.Id == collection.Id);
 
-                CollectionsRepository.UpsertCollection(existingCollection);
+                if (existingCollection != null)
+                {
+                    existingCollection.Name = collection.Name;
+                    existingCollection.Requests = collection.Requests;
 
-                CollectionsChanged?.Invoke(_collections);
+                    _repository.UpsertCollection(existingCollection);
+
+                    CollectionsChanged?.Invoke(_collections);
+                }
             }
         }
 

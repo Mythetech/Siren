@@ -1,87 +1,47 @@
-﻿using System;
-using LiteDB;
-using Siren.Components.Variables;
+﻿using Siren.Components.Variables;
+using Siren.Infrastructure;
 
 namespace Siren.Variables
 {
-    public class VariableRepository
+    internal sealed class VariableRepository(SirenDatabase database)
     {
-        private static readonly string DatabaseName = "siren.db";
+        public void CreateVariable(Variable variable) => CreateVariables([variable]);
 
-        private static string GetPath()
+        public void CreateVariables(List<Variable> variables) => database.Run(db =>
         {
-            return System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
-        }
-
-        private static LiteDatabase GetDatabase()
-        {
-            return new LiteDatabase(Path.Combine(GetPath(), DatabaseName));
-        }
-
-        public static void CreateVariable(Variable variable)
-        {
-            using var db = GetDatabase();
-            var collection = db.GetCollection<PersistentVariable>();
-
-            collection.Insert(PersistentVariable.Create(variable));
-        }
-
-        public static void CreateVariables(List<Variable> variables)
-        {
-            using var db = GetDatabase();
             var collection = db.GetCollection<PersistentVariable>();
 
             foreach (var variable in variables)
             {
                 collection.Insert(PersistentVariable.Create(variable));
             }
-        }
+        });
 
-        public static void UpdateVariable(Variable variable)
+        public void UpdateVariable(Variable variable) => UpdateVariables([variable]);
+
+        public void UpdateVariables(List<Variable> variables) => database.Run(db =>
         {
-            using var db = GetDatabase();
-            var collection = db.GetCollection<PersistentVariable>();
-
-            collection.Update(PersistentVariable.Create(variable));
-        }
-
-        public static void UpdateVariables(List<Variable> variables)
-        {
-            using var db = GetDatabase();
             var collection = db.GetCollection<PersistentVariable>();
 
             foreach (var variable in variables)
             {
                 collection.Update(PersistentVariable.Create(variable));
             }
-        }
+        });
 
-        public static void DeleteVariable(Guid id)
+        public void DeleteVariable(Guid id) => DeleteVariables([id]);
+
+        public void DeleteVariables(List<Guid> ids) => database.Run(db =>
         {
-            using var db = GetDatabase();
-            var collection = db.GetCollection<PersistentVariable>();
-
-            collection.Delete(id);
-        }
-
-        public static void DeleteVariables(List<Guid> ids)
-        {
-            using var db = GetDatabase();
             var collection = db.GetCollection<PersistentVariable>();
 
             foreach (var id in ids)
             {
                 collection.Delete(id);
             }
-        }
+        });
 
-        public static List<Variable> GetVariables()
-        {
-            using var db = GetDatabase();
-            var collection = db.GetCollection<PersistentVariable>();
-
-            return collection.FindAll().Select(x => x.ToVariable()).ToList();
-        }
+        public List<Variable> GetVariables() =>
+            database.Run(db => db.GetCollection<PersistentVariable>().FindAll().Select(x => x.ToVariable()).ToList());
     }
 }
-

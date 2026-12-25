@@ -10,7 +10,6 @@ namespace Siren.Infrastructure;
 /// </summary>
 public static class SettingsMigration
 {
-    private const string DatabaseName = "siren.db";
     private const string LegacyCollectionName = "PersistentSettings";
     private const string MigrationMarkerKey = "_settings_migrated_v1";
 
@@ -31,11 +30,9 @@ public static class SettingsMigration
             return;
         }
 
-        var dbPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            DatabaseName);
+        var database = services.GetRequiredService<SirenDatabase>();
 
-        if (!File.Exists(dbPath))
+        if (!File.Exists(database.FilePath))
         {
             // No existing database, mark as migrated
             await storage.SaveSettingsAsync(MigrationMarkerKey, "true");
@@ -45,9 +42,7 @@ public static class SettingsMigration
 
         try
         {
-            using var db = new LiteDatabase(dbPath);
-            var collection = db.GetCollection<BsonDocument>(LegacyCollectionName);
-            var legacy = collection.FindById(1);
+            var legacy = database.Run(db => db.GetCollection<BsonDocument>(LegacyCollectionName).FindById(1));
 
             if (legacy != null)
             {

@@ -1,17 +1,21 @@
 ﻿using System;
-using LiteDB;
 using Microsoft.Extensions.Logging;
 using Siren.Components.History;
+using Siren.Infrastructure;
 
 namespace Siren.History
 {
     public class HistoryService : IHistoryService
     {
         private readonly ILogger<HistoryService> _logger;
+        private readonly HistoryRepository _repository;
+        private readonly SirenDatabase _database;
 
-        public HistoryService(ILogger<HistoryService> logger)
+        public HistoryService(ILogger<HistoryService> logger, SirenDatabase database)
         {
             _logger = logger;
+            _database = database;
+            _repository = new HistoryRepository(database);
         }
 
         private List<HistoryRecord>? _history;
@@ -21,6 +25,8 @@ namespace Siren.History
 
         public ILogger<HistoryService> Logger => _logger;
 
+        public string? ReadProblem { get; private set; }
+
         public event Action<List<HistoryRecord>>? HistoryRecordsChanged;
 
         private List<HistoryRecord> LoadHistory()
@@ -28,20 +34,29 @@ namespace Siren.History
             if (_history != null)
                 return _history;
 
-            return _history = HistoryRepository.GetHistoryRecords(_logger);
+            _history = _repository.GetHistoryRecords(_logger);
+
+            if (_history == null)
+            {
+                ReadProblem = "Your saved history can't be read, and new requests may not be kept in it.";
+
+                if (_database.TryKeepDamagedCopy())
+                    ReadProblem += $" Siren kept a copy of its data file at {_database.DamagedCopyPath}";
+            }
+
+            return _history ??= [];
         }
 
         public void AddHistoryRecord(HistoryRecord record)
         {
             lock (_gate)
             {
-                _history ??= LoadHistory();
-
                 try
                 {
+                    _history ??= LoadHistory();
                     _history.Add(record);
 
-                    HistoryRepository.UpsertHistoryRecord(record);
+                    _repository.UpsertHistoryRecord(record);
 
                     HistoryRecordsChanged?.Invoke(_history);
                 }
@@ -72,13 +87,13 @@ namespace Siren.History
 
                 try
                 {
-                    _history.Clear();
+                    _repository.DeleteAllHistoryRecords();
 
-                    HistoryRepository.DeleteAllHistoryRecords();
+                    _history.Clear();
 
                     HistoryRecordsChanged?.Invoke(_history);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not TimeoutException)
                 {
                     _logger.LogError(ex, "Error deleting all history records");
                 }

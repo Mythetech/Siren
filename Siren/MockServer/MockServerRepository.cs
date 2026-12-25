@@ -1,62 +1,22 @@
-using LiteDB;
 using Siren.Components.MockServer.Models;
+using Siren.Infrastructure;
 
 namespace Siren.MockServer;
 
-internal static class MockServerRepository
+internal sealed class MockServerRepository(SirenDatabase database)
 {
-    private static readonly string DatabaseName = "siren.db";
+    public List<MockServerConfiguration> GetConfigurations() =>
+        database.Run(db => db.GetCollection<PersistentMockServerConfiguration>().FindAll().Select(x => x.ToConfiguration()).ToList());
 
-    private static string GetPath()
-    {
-        return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    }
+    public MockServerConfiguration? GetConfiguration(Guid id) =>
+        database.Run(db => db.GetCollection<PersistentMockServerConfiguration>().FindOne(x => x.Id == id)?.ToConfiguration());
 
-    private static LiteDatabase GetDatabase()
-    {
-        return new LiteDatabase(Path.Combine(GetPath(), DatabaseName));
-    }
+    public void UpsertConfiguration(MockServerConfiguration configuration) =>
+        database.Run(db => db.GetCollection<PersistentMockServerConfiguration>().Upsert(PersistentMockServerConfiguration.Create(configuration)));
 
-    public static List<MockServerConfiguration> GetConfigurations()
-    {
-        using var db = GetDatabase();
-        var collection = db.GetCollection<PersistentMockServerConfiguration>();
+    public void DeleteConfiguration(Guid id) =>
+        database.Run(db => db.GetCollection<PersistentMockServerConfiguration>().Delete(id));
 
-        return collection.FindAll()
-            .Select(x => x.ToConfiguration())
-            .ToList();
-    }
-
-    public static MockServerConfiguration? GetConfiguration(Guid id)
-    {
-        using var db = GetDatabase();
-        var collection = db.GetCollection<PersistentMockServerConfiguration>();
-
-        var config = collection.FindOne(x => x.Id == id);
-        return config?.ToConfiguration();
-    }
-
-    public static void UpsertConfiguration(MockServerConfiguration configuration)
-    {
-        using var db = GetDatabase();
-        var collection = db.GetCollection<PersistentMockServerConfiguration>();
-
-        collection.Upsert(PersistentMockServerConfiguration.Create(configuration));
-    }
-
-    public static void DeleteConfiguration(Guid id)
-    {
-        using var db = GetDatabase();
-        var collection = db.GetCollection<PersistentMockServerConfiguration>();
-
-        collection.Delete(id);
-    }
-
-    public static void DeleteAllConfigurations()
-    {
-        using var db = GetDatabase();
-        var collection = db.GetCollection<PersistentMockServerConfiguration>();
-
-        collection.DeleteAll();
-    }
+    public void DeleteAllConfigurations() =>
+        database.Run(db => db.GetCollection<PersistentMockServerConfiguration>().DeleteAll());
 }
