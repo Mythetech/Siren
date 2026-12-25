@@ -115,6 +115,9 @@ public class CookieJarTests
     [Theory(DisplayName = "An attribute that makes no sense is ignored, and the cookie is kept")]
     [InlineData("Expires=0")]
     [InlineData("Expires=Session")]
+    [InlineData("Expires=Thu, 31 Feb 1970 00:00:00 GMT")]
+    [InlineData("Expires=Thu, 01 Jan 1970 25:00:00 GMT")]
+    [InlineData("Expires=Fri, 01-Jan-60 00:00:00 GMT")]
     [InlineData("Expires=")]
     [InlineData("Max-Age=soon")]
     [InlineData("Domain=")]
@@ -138,6 +141,8 @@ public class CookieJarTests
     [InlineData("Thu, 01 Jan 1970 00:00:00 UTC")]
     [InlineData("Mon, 01 Jan 1970 00:00:00 GMT")]
     [InlineData("Thu Jan  1 00:00:00 1970")]
+    [InlineData("Thu Jan 01 00:00:00 GMT 1970")]
+    [InlineData("Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)")]
     public void PastDate_EndsTheCookie(string date)
     {
         Receive("https://api.example.com/", $"sid=1; Expires={date}");

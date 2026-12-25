@@ -294,16 +294,15 @@ namespace Siren.Components.Services
                 if (followed == Redirects.Limit || Redirects.TargetOf(response, message.RequestUri!) is not { } target)
                     return response;
 
-                var renewed = _cookieService.ParseCookies(response).Select(cookie => cookie.Name).ToHashSet();
+                var received = _cookieService.ParseCookies(response);
 
                 // Once dropped they stay dropped, even when a later redirect leads back
                 keepCredentials = keepCredentials && Redirects.IsSameOrigin(message.RequestUri!, target);
                 var previous = message;
                 message = CreateRedirected(request, message, response.StatusCode, target, keepCredentials);
 
-                // A cookie the server has just set replaces the one the user gave
                 if (keepCredentials)
-                    AddOwnCookies(message, previous, renewed);
+                    AddOwnCookies(message, previous, NamesReplaced(received, target));
 
                 AddCookiesToRequest(message);
                 response.Dispose();
@@ -335,10 +334,20 @@ namespace Siren.Components.Services
                 => (request.Headers ?? []).Where(header => IsHeader(header.Key, name)).Select(header => header.Value).ToList();
         }
 
-        private static void AddOwnCookies(HttpRequestMessage message, HttpRequestMessage previous, IReadOnlySet<string> renewed)
+        // A cookie the server has just set or ended replaces the one the user gave, if it applies to the next address
+        private HashSet<string> NamesReplaced(List<Cookie> received, Uri target)
+        {
+            var applying = _cookieService.GetCookies(target).Select(cookie => (cookie.Name, cookie.Value)).ToHashSet();
+
+            return received.Where(cookie => cookie.Expired || applying.Contains((cookie.Name, cookie.Value)))
+                .Select(cookie => cookie.Name)
+                .ToHashSet();
+        }
+
+        private static void AddOwnCookies(HttpRequestMessage message, HttpRequestMessage previous, IReadOnlySet<string> replaced)
         {
             var stored = previous.Options.TryGetValue(StoredCookies, out var pairs) ? pairs : [];
-            var own = CookiesOf(previous).Except(stored).Where(pair => !renewed.Contains(CookieHeader.NameOf(pair))).ToList();
+            var own = CookiesOf(previous).Except(stored).Where(pair => !replaced.Contains(CookieHeader.NameOf(pair))).ToList();
 
             if (own.Count > 0)
                 message.Headers.TryAddWithoutValidation(CookieHeader.Name, string.Join("; ", own));

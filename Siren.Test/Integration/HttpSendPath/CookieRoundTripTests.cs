@@ -54,11 +54,14 @@ public class CookieRoundTripTests : IClassFixture<EchoHostFixture>
         (await CookieHeaderSentAsync(KeyValuePair.Create("Cookie", "a=typed; c=3"))).ShouldBe("a=typed; c=3; b=2");
     }
 
-    [Fact(DisplayName = "A cookie with letters outside ASCII goes back as the server wrote it")]
-    public async Task NonAsciiCookie_ComesBack()
+    [Theory(DisplayName = "A cookie with letters outside ASCII goes back as the server wrote it")]
+    [InlineData("José")]
+    [InlineData("voilà")]
+    [InlineData("Å")]
+    public async Task NonAsciiCookie_ComesBack(string value)
     {
-        await _services.SendAsync(new HttpRequest { Method = HttpMethod.Get, RequestUri = $"{_host.BaseUrl}/latin-cookie" });
+        await _services.SendAsync(new HttpRequest { Method = HttpMethod.Get, RequestUri = $"{_host.BaseUrl}/latin-cookie?value={Uri.EscapeDataString(value)}" });
 
-        (await CookieHeaderSentAsync()).ShouldBe("name=José");
+        (await CookieHeaderSentAsync()).ShouldBe($"name={value}");
     }
 }

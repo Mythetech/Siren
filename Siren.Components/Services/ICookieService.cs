@@ -116,7 +116,7 @@ public class CookieService : ICookieService
         Cookie cookie;
         try
         {
-            cookie = new Cookie(nameValue[0].Trim(), nameValue[1].Trim());
+            cookie = new Cookie(CookieHeader.Trim(nameValue[0]), CookieHeader.Trim(nameValue[1]));
         }
         catch (CookieException)
         {
@@ -138,7 +138,7 @@ public class CookieService : ICookieService
                 case "path" when value.StartsWith('/') && !value.Contains(','):
                     cookie.Path = value;
                     break;
-                case "expires" when ParseDate(value) is { } date:
+                case "expires" when CookieDate.Parse(value) is { } date:
                     cookie.Expires = date;
                     break;
                 case "max-age" when long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var seconds):
@@ -157,19 +157,5 @@ public class CookieService : ICookieService
             cookie.Expires = end;
 
         return cookie;
-    }
-
-    private static DateTime? ParseDate(string text)
-    {
-        // Without the day of the week, which is often wrong and never needed
-        var date = text[(text.IndexOf(',') + 1)..].Trim();
-        if (date.EndsWith("UTC", StringComparison.OrdinalIgnoreCase))
-            date = $"{date[..^3]}GMT";
-
-        const DateTimeStyles styles = DateTimeStyles.AssumeUniversal | DateTimeStyles.AllowWhiteSpaces;
-        return DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, styles, out var parsed)
-            || DateTimeOffset.TryParseExact(date, "ddd MMM d HH:mm:ss yyyy", CultureInfo.InvariantCulture, styles, out parsed)
-                ? parsed.LocalDateTime
-                : null;
     }
 }

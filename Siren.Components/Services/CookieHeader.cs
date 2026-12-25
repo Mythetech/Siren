@@ -11,7 +11,10 @@ public static class CookieHeader
     /// The <c>name=value</c> pairs in the header.
     /// </summary>
     public static IEnumerable<string> Pairs(string? value)
-        => (value ?? "").Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        => (value ?? "").Split(';').Select(Trim).Where(pair => pair != "");
 
-    public static string NameOf(string pair) => pair.Split('=', 2)[0].TrimEnd();
+    public static string NameOf(string pair) => Trim(pair.Split('=', 2)[0]);
+
+    // Only these two: a byte of a letter outside ASCII can look like another kind of space
+    public static string Trim(string text) => text.Trim(' ', '\t');
 }

@@ -123,6 +123,18 @@ public class RedirectTests : IClassFixture<EchoHostFixture>
         Header(echo, "Cookie").ShouldBe("other=1; hop=1");
     }
 
+    [Theory(DisplayName = "A typed cookie stays when the one set in the redirect does not apply")]
+    [InlineData("hop=new; Secure", "hop=typed")]
+    [InlineData("hop=new; Path=/elsewhere", "hop=typed")]
+    [InlineData("hop=new; Domain=other.example", "hop=typed")]
+    [InlineData("hop=; Path=/; Max-Age=0", null)]
+    public async Task RenewedCookieThatDoesNotApply_LeavesTheTypedOne(string setCookie, string? expected)
+    {
+        var url = $"{Redirect(302, "/echo")}&cookie={Uri.EscapeDataString(setCookie)}";
+
+        Header(await EchoAsync(Request("GET", url, ("Cookie", "hop=typed"))), "Cookie").ShouldBe(expected);
+    }
+
     [Fact(DisplayName = "A cookie from the authentication panel is kept within its origin, and shown with the others")]
     public async Task PanelCookie_IsKept()
     {
