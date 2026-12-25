@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using LiteDB;
+using Siren.Components.RequestContextPanel.Authentication;
 
 namespace Siren.Components.Http.Models
 {
@@ -20,6 +22,12 @@ namespace Siren.Components.Http.Models
         
         [BsonIgnore]
         public HttpContent Content { get; set; }
+
+        /// <summary>
+        /// What the request authenticates with. It is set only for sending, and is never saved or copied.
+        /// </summary>
+        [BsonIgnore, JsonIgnore]
+        public RequestCredential? Credential { get; set; }
 
         public string ContentType { get; set; } = "application/json";
 

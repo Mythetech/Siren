@@ -2,7 +2,6 @@ using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Siren.Components.History;
-using Siren.Components.RequestContextPanel.Authentication;
 using Siren.Components.Services;
 using Siren.Components.Settings;
 using Siren.Test.Infrastructure;
@@ -12,7 +11,7 @@ namespace Siren.Test.Integration.HttpSendPath;
 internal static class TestHttpRequestClient
 {
     /// <summary>
-    /// Builds the real client with an empty cookie jar and no authentication, over default settings
+    /// Builds the real client with an empty cookie jar, over default settings
     /// unless the test supplies its own.
     /// </summary>
     public static HttpRequestClient Create(SettingsState? settings = null, IHistoryService? history = null)
@@ -22,8 +21,7 @@ internal static class TestHttpRequestClient
             history ?? Substitute.For<IHistoryService>(),
             new NullLogger<HttpRequestClient>(),
             settings ?? TestState.Settings(),
-            new CookieService(),
-            new RequestAuthenticationState());
+            new CookieService());
     }
 }
 
@@ -41,8 +39,7 @@ internal sealed class HangingLookupClient : HttpRequestClient
             Substitute.For<IHistoryService>(),
             new NullLogger<HttpRequestClient>(),
             TestState.Settings(),
-            new CookieService(),
-            new RequestAuthenticationState())
+            new CookieService())
     {
     }
 

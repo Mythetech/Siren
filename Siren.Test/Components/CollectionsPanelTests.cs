@@ -104,6 +104,49 @@ public class CollectionsPanelTests : TestContext
         collection.Requests.ShouldNotBeNull().ShouldHaveSingleItem().RawBody.ShouldBe("typed");
     }
 
+    private async Task<IRenderedComponent<CollectionsDetailPanel>> OpenDetailsAsync(IRenderedComponent<CollectionsPanel> cut, Collection collection)
+    {
+        await cut.InvokeAsync(() => cut.FindComponent<CollectionCard>().Instance.CollectionCardClicked.InvokeAsync(collection));
+        return cut.FindComponent<CollectionsDetailPanel>();
+    }
+
+    [Fact(DisplayName = "A request added to a collection stays as it was when its tab changes, and adding it again adds a second one")]
+    public async Task AddCurrentRequest_AddsACopy()
+    {
+        var collection = _collections.CreateCollection("Shop", null);
+        _tabs.Active.Request!.RequestUri = "https://shop.example/first";
+        var cut = RenderLoadedPanel();
+        var details = await OpenDetailsAsync(cut, collection);
+
+        await cut.InvokeAsync(() => details.Instance.AddActiveRequestToCollection.InvokeAsync(collection.Id));
+        _tabs.Active.Request!.RequestUri = "https://shop.example/second";
+        await cut.InvokeAsync(() => details.Instance.AddActiveRequestToCollection.InvokeAsync(collection.Id));
+
+        var saved = collection.Requests.ShouldNotBeNull();
+        saved.Select(r => r.RequestUri).ShouldBe(["https://shop.example/first", "https://shop.example/second"]);
+        saved.Select(r => r.Id).ShouldBeUnique();
+    }
+
+    [Theory(DisplayName = "Deleting one of two saved requests that share an id leaves the other")]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task DeleteRequest_WithASharedId_RemovesOnlyThatOne(int index)
+    {
+        var id = Guid.NewGuid();
+        HttpRequest[] pair =
+        [
+            new() { Id = id, Method = HttpMethod.Get, RequestUri = "https://shop.example/first" },
+            new() { Id = id, Method = HttpMethod.Get, RequestUri = "https://shop.example/second" },
+        ];
+        var collection = _collections.CreateCollection("Shop", pair);
+        var cut = RenderLoadedPanel();
+        var details = await OpenDetailsAsync(cut, collection);
+
+        await cut.InvokeAsync(() => details.Instance.DeleteRequested.InvokeAsync(new(collection.Id, pair[index])));
+
+        collection.Requests.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBeSameAs(pair[1 - index]);
+    }
+
     [Fact(DisplayName = "A closed panel stops listening for collection changes")]
     public void Dispose_Unsubscribes()
     {

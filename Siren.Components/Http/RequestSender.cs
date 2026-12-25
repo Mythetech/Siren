@@ -198,6 +198,9 @@ public class RequestSender : IRequestSender
 
     private static string FailureMessage(Exception error, string? requestUri)
     {
+        if (error is AttachmentUnavailableException missing)
+            return $"The contents of {missing.FileName} are missing. Attach the file again to send this request.";
+
         if (error is UriFormatException || HasUnsupportedScheme(requestUri))
             return "Invalid URL";
 

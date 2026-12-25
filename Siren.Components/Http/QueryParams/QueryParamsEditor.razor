@@ -120,119 +120,26 @@
         if (!_isSyncing && RequestUri != _previousUri)
         {
             _previousUri = RequestUri;
-            ParseQueryParamsFromUri();
-        }
-    }
-
-    private void ParseQueryParamsFromUri()
-    {
-        _queryParams.Clear();
-
-        if (string.IsNullOrWhiteSpace(RequestUri)) return;
-
-        try
-        {
-            var queryIndex = RequestUri.IndexOf('?');
-            if (queryIndex < 0) return;
-
-            var fragmentIndex = RequestUri.IndexOf('#', queryIndex);
-            var queryPart = fragmentIndex >= 0
-                ? RequestUri.Substring(queryIndex + 1, fragmentIndex - queryIndex - 1)
-                : RequestUri.Substring(queryIndex + 1);
-
-            if (string.IsNullOrEmpty(queryPart)) return;
-
-            var pairs = queryPart.Split('&', StringSplitOptions.RemoveEmptyEntries);
-
-            foreach (var pair in pairs)
-            {
-                var parts = pair.Split('=', 2);
-                _queryParams.Add(new QueryParameterModel
-                {
-                    Key = Uri.UnescapeDataString(parts[0]),
-                    Value = parts.Length > 1 ? Uri.UnescapeDataString(parts[1]) : "",
-                    Enabled = true
-                });
-            }
-        }
-        catch
-        {
-            // Invalid URI - leave params empty
+            _queryParams = UrlQuery.Parse(RequestUri);
         }
     }
 
     private async Task SyncToUri()
     {
-        if (string.IsNullOrWhiteSpace(RequestUri))
-        {
-            // If no URI yet, build one from just query params
-            var enabledParams = _queryParams.Where(p => p.Enabled && !string.IsNullOrWhiteSpace(p.Key));
-            if (enabledParams.Any())
-            {
-                var queryString = string.Join("&",
-                    enabledParams.Select(p =>
-                        $"{Uri.EscapeDataString(p.Key!)}={Uri.EscapeDataString(p.Value ?? "")}"));
-                _isSyncing = true;
-                _previousUri = $"?{queryString}";
-                await RequestUriChanged.InvokeAsync(_previousUri);
-                _isSyncing = false;
-            }
+        var uri = UrlQuery.Write(RequestUri, _queryParams);
+        if (uri == (RequestUri ?? ""))
             return;
-        }
+
+        _isSyncing = true;
+        _previousUri = uri;
 
         try
         {
-            var queryIndex = RequestUri.IndexOf('?');
-            var fragmentIndex = RequestUri.IndexOf('#');
-
-            string basePart;
-            string fragment = "";
-
-            if (fragmentIndex >= 0)
-            {
-                fragment = RequestUri.Substring(fragmentIndex);
-                if (queryIndex >= 0 && queryIndex < fragmentIndex)
-                {
-                    basePart = RequestUri.Substring(0, queryIndex);
-                }
-                else
-                {
-                    basePart = RequestUri.Substring(0, fragmentIndex);
-                }
-            }
-            else if (queryIndex >= 0)
-            {
-                basePart = RequestUri.Substring(0, queryIndex);
-            }
-            else
-            {
-                basePart = RequestUri;
-            }
-
-            var enabledParams = _queryParams.Where(p => p.Enabled && !string.IsNullOrWhiteSpace(p.Key));
-
-            string newUri;
-            if (enabledParams.Any())
-            {
-                var queryString = string.Join("&",
-                    enabledParams.Select(p =>
-                        $"{Uri.EscapeDataString(p.Key!)}={Uri.EscapeDataString(p.Value ?? "")}"));
-
-                newUri = $"{basePart}?{queryString}{fragment}";
-            }
-            else
-            {
-                newUri = $"{basePart}{fragment}";
-            }
-
-            _isSyncing = true;
-            _previousUri = newUri;
-            await RequestUriChanged.InvokeAsync(newUri);
-            _isSyncing = false;
+            await RequestUriChanged.InvokeAsync(uri);
         }
-        catch
+        finally
         {
-            // Keep current URI on error
+            _isSyncing = false;
         }
     }
 
