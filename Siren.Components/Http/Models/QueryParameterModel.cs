@@ -6,6 +6,16 @@ public class QueryParameterModel
     public string? Key { get; set; }
     public string? Value { get; set; }
     public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// The name as it is written in the URL, or null for a row that did not come from one.
+    /// </summary>
+    public string? WrittenKey { get; init; }
+
+    /// <summary>
+    /// The value as it is written in the URL, or null when the URL has no = after the name.
+    /// </summary>
+    public string? WrittenValue { get; init; }
 }
 
 public static class QueryParameterModelExtensions
