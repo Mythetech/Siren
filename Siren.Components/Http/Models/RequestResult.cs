@@ -17,6 +17,14 @@ namespace Siren.Components.Http.Models
 
         public Dictionary<string, string> Headers { get; set; } = new();
 
+        /// <summary>
+        /// Every value of every header, the content's included, which <see cref="Headers"/> leaves out. Null when
+        /// the response was saved without them.
+        /// </summary>
+        public Dictionary<string, List<string>>? AllHeaders { get; set; }
+
+        public DateTimeOffset ReceivedAt { get; set; } = DateTimeOffset.UtcNow;
+
         public Dictionary<string, string> ActualRequestHeaders { get; set; } = new();
 
         public List<Cookie>? Cookies { get; set; }
@@ -41,6 +49,8 @@ namespace Siren.Components.Http.Models
                 RequestSize = RequestSize,
                 ResponseSize = ResponseSize,
                 Headers = new Dictionary<string, string>(Headers),
+                AllHeaders = AllHeaders?.ToDictionary(header => header.Key, header => header.Value.ToList()),
+                ReceivedAt = ReceivedAt,
                 ActualRequestHeaders = new Dictionary<string, string>(ActualRequestHeaders),
                 Cookies = Cookies != null ? [..Cookies] : null,
                 ResponseContent = ResponseContent,

@@ -1,54 +1,20 @@
-﻿using LiteDB;
-using Siren.Components.Collections;
+﻿using Siren.Components.Collections;
+using Siren.Infrastructure;
 
 namespace Siren.Collections
 {
-    internal static class CollectionsRepository
+    internal sealed class CollectionsRepository(SirenDatabase database)
     {
-        private static readonly string DatabaseName = "siren.db";
+        public void UpsertCollection(Collection collection) =>
+            database.Run(db => db.GetCollection<PersistentCollection>().Upsert(PersistentCollection.Create(collection)));
 
-        private static string GetPath()
-        {
-            return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        }
+        public List<Collection> GetCollections() =>
+            database.Run(db => db.GetCollection<PersistentCollection>().FindAll().Select(x => x.ToCollection()).ToList());
 
-        private static LiteDatabase GetDatabase()
-        {
-            return new LiteDatabase(Path.Combine(GetPath(), DatabaseName));
-        }
+        public void DeleteCollections() =>
+            database.Run(db => db.GetCollection<PersistentCollection>().DeleteAll());
 
-        public static void UpsertCollection(Collection collection)
-        {
-            using var db = GetDatabase();
-            var collections = db.GetCollection<PersistentCollection>();
-
-            collections.Upsert(PersistentCollection.Create(collection));
-        }
-
-        public static List<Collection> GetCollections()
-        {
-            using var db = GetDatabase();
-            var collections = db.GetCollection<PersistentCollection>();
-
-            return collections.FindAll().Select(x => x.ToCollection()).ToList();
-        }
-
-        public static void DeleteCollections()
-        {
-            using var db = GetDatabase();
-            var collections = db.GetCollection<PersistentCollection>();
-
-            collections.DeleteAll();
-        }
-
-        public static void DeleteCollection(Guid id)
-        {
-            using var db = GetDatabase();
-            var collections = db.GetCollection<PersistentCollection>();
-
-            collections.Delete(id);
-        }
+        public void DeleteCollection(Guid id) =>
+            database.Run(db => db.GetCollection<PersistentCollection>().Delete(id));
     }
 }
-
-

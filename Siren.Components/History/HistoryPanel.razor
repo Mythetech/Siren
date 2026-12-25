@@ -1,6 +1,7 @@
 ﻿@using Siren.Components.History
 @using System.Net
 @using Siren.Components.Http
+@using Siren.Components.Http.Comparison
 @using Siren.Components.Http.Models
 @using Siren.Components.MockServer
 @using Siren.Components.MockServer.Models
@@ -14,6 +15,10 @@
 }
 else
 {
+@if (!string.IsNullOrEmpty(HistoryService.ReadProblem))
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="ma-2"><span class="history-problem">@HistoryService.ReadProblem</span></MudAlert>
+}
 <MudTable OnRowMouseEnter="@((args) => _hoveredRecord = args.Item)" OnRowMouseLeave="@(() => _hoveredRecord = null)"
     Virtualize="true" T="HistoryRecord" Height="86dvh" Items="@HistoryRecords" Dense="true" Bordered="false"
     MultiSelection="false" SelectOnRowClick="false" Elevation="0" Class="w-100 siren-table" Striped="false" Hover="true"
@@ -34,21 +39,23 @@ else
             <TimeDisplayIcon Timestamp="@(context.Timestamp)"></TimeDisplayIcon>
         </MudTd>
 
-        <MudTd Class="text-nowrap px-1" Style="max-width:175px;overflow:clip;text-overflow:ellipsis;cursor:copy;"
+        <MudTd Class="px-1 w-100" Style="cursor:copy;"
             @onclick="@(async () => await Copy(context.RequestUri))">
-            <MudTooltip>
-                <TooltipContent>
-                    <SirenStack Spacing="1" AlignItems="AlignItems.Center" Justify="Justify.Center" Class="w-100">
-                        <SirenText Typo="Typo.subtitle1">@context.RequestUri</SirenText>
-                        <SirenText Typo="Typo.subtitle2" Class="mud-text-secondary">Click to copy</SirenText>
-                    </SirenStack>
-                </TooltipContent>
-                <ChildContent>
-                    <SirenText Style="width:175px;">
-                        @context.RequestUri
-                    </SirenText>
-                </ChildContent>
-            </MudTooltip>
+            <div class="history-address">
+                <MudTooltip Inline="false" RootClass="w-100">
+                    <TooltipContent>
+                        <SirenStack Spacing="1" AlignItems="AlignItems.Center" Justify="Justify.Center" Class="w-100">
+                            <SirenText Typo="Typo.subtitle1">@context.RequestUri</SirenText>
+                            <SirenText Typo="Typo.subtitle2" Class="mud-text-secondary">Click to copy</SirenText>
+                        </SirenStack>
+                    </TooltipContent>
+                    <ChildContent>
+                        <SirenText Class="d-block text-truncate">
+                            @context.RequestUri
+                        </SirenText>
+                    </ChildContent>
+                </MudTooltip>
+            </div>
         </MudTd>
 
         <MudTd Class="px-0">
@@ -60,6 +67,9 @@ else
                 <SirenIconButton Disabled="@(!HasHistoryData(context))" Class="scale-75"
                     Tooltip="@(HasHistoryData(context) ? "Load request" : "No data")" Size="@Size.Small"
                     OnClick="@(() => LoadHistoryRecord(context))" Icon="@SirenIcons.LoadNewTab" />
+                <SirenIconButton Disabled="@(context.Response is null)" Class="scale-75"
+                    Tooltip="@(context.Response is null ? "Response not saved" : "Compare with the current response")" Size="@Size.Small"
+                    OnClick="@(() => CompareHistoryRecord(context))" Icon="@SirenIcons.Compare" />
                 <SirenIconButton Disabled="@(!HasHistoryData(context))" Class="scale-75"
                     Tooltip="Create mock endpoint" Size="@Size.Small"
                     OnClick="@(() => CreateMockFromHistory(context))" Icon="@SirenIcons.MockServer" />
@@ -72,6 +82,9 @@ else
 @code {
     [Inject]
     protected RequestTabsState Tabs { get; set; } = default!;
+
+    [Inject]
+    protected ResponsePanelState ResponsePanel { get; set; } = default!;
 
     [Inject]
     protected IHistoryService HistoryService { get; set; } = default!;
@@ -164,10 +177,21 @@ else
         {
             Request = record?.Request?.Copy(),
             Response = record?.Response?.Copy(),
+            Origin = record is null ? null : ReceivedResponse.From(record)?.Origin,
             DisplayText = record?.DisplayText
         });
 
         StateHasChanged();
+    }
+
+    private void CompareHistoryRecord(HistoryRecord record)
+    {
+        Tabs.CompareWith(Tabs.Active.Id, ReceivedResponse.From(record));
+        ResponsePanel.Show(ResponsePanelViewType.Compare);
+
+        // The response panel is on the requests page
+        if (NavigationManager.ToBaseRelativePath(NavigationManager.Uri) is not ("" or "index"))
+            NavigationManager.NavigateTo("/");
     }
 
     private async Task LoadSavedHistoryAsync()

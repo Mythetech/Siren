@@ -1,0 +1,12 @@
+@using Mythetech.Editor
+@using Siren.Components.Infrastructure.Keyboard
+
+<div class="json-viewer">
+    <MtCodeEditor @ref="_editor"
+                  Document="@_document"
+                  Language="EditorLanguage.Json"
+                  ReadOnly="true"
+                  Options="@_options"
+                  AppKeys="@KeyboardShortcutsService.EditorAppKeys"
+                  DocumentSymbols="@TemplatedJsonLanguage.Instance" />
+</div>

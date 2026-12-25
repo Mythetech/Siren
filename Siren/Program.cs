@@ -84,6 +84,8 @@ namespace Siren
 
             var app = appBuilder.Build();
 
+            app.Services.GetRequiredService<UnobservedTaskReporter>().Attach();
+
             app.Services.UseMessageBus(typeof(App).Assembly);
 
             app.Services.UseSettingsFramework();
@@ -138,9 +140,12 @@ namespace Siren
             services.AddSingleton<IVariableValueResolver, SecretReferenceResolver>();
 
             services.AddPluginFramework();
+            services.AddSingleton<UnobservedTaskReporter>();
 
             services.AddRuntimeEnvironment(environment);
 
+            services.AddSingleton(sp => new SirenDatabase(SirenDatabase.DefaultPath, sp.GetRequiredService<ILogger<SirenDatabase>>()));
+            services.AddSingleton<MockBodyRenderer>();
             services.AddSirenComponents<HistoryService, CollectionsService, VariablesService, AppDataService, MockServerService>();
 
             services.AddSirenMcp();
@@ -162,8 +167,6 @@ namespace Siren
                 .WithSmokeCheck<DatabaseSmokeCheck>()
                 .WithSmokeCheck<EditorScriptsSmokeCheck>();
 
-            services.AddJsGuards();
-
             // Native menu services
             services.AddSingleton<INativeMenuService, NativeMenuService>();
             services.AddSingleton<INativeMenuCommandDispatcher, NativeMenuCommandDispatcher>();
@@ -180,6 +183,8 @@ namespace Siren
             services.AddHttpClient();
             services.AddMessageBus();
 
+            services.AddSingleton(sp => new SirenDatabase(SirenDatabase.DefaultPath, sp.GetRequiredService<ILogger<SirenDatabase>>()));
+            services.AddSingleton<MockBodyRenderer>();
             services.AddSirenComponents<HistoryService, CollectionsService, VariablesService, AppDataService, MockServerService>();
             services.AddDesktopSettingsStorage("Siren");
 

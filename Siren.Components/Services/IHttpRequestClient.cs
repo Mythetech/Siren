@@ -2,6 +2,8 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Security;
+using System.Net.Sockets;
+using System.Runtime.Versioning;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging;
 using Siren.Components.History;
@@ -15,6 +17,7 @@ namespace Siren.Components.Services
         public Task<RequestResult> SendHttpRequestAsync(HttpRequest request, CancellationToken ct);
     }
 
+    [UnsupportedOSPlatform("browser")]
     public class HttpRequestClient : IHttpRequestClient
     {
         private readonly IHttpClientFactory _httpClientFactory;
@@ -92,6 +95,7 @@ namespace Siren.Components.Services
         private async Task<RequestResult> SendHttpRequestInternalAsync(HttpRequest request, CancellationToken ct)
         {
             NetworkInfo? networkInfo = null;
+            string? localAddress = null;
             RequestTimeline? timeline = null;
 
             Uri? uri = null;
@@ -112,21 +116,29 @@ namespace Siren.Components.Services
                 };
             }
 
-            var handler = new HttpClientHandler
+            var handler = new SocketsHttpHandler
             {
-                ServerCertificateCustomValidationCallback = (message, cert, chain, errors) =>
+                // Read from the connection, because macOS can hold a lookup of its own name for a permission prompt
+                ConnectCallback = async (context, token) =>
                 {
-                    if (cert != null)
-                    {
-                        networkInfo = new NetworkInfo
-                        {
-                            CertificateCommonName = cert.SubjectName.Name?.Split(',').FirstOrDefault(s => s.Trim().StartsWith("CN="))?.Replace("CN=", "").Trim(),
-                            CertificateIssuer = cert.IssuerName.Name?.Split(',').FirstOrDefault(s => s.Trim().StartsWith("CN="))?.Replace("CN=", "").Trim(),
-                            CertificateValidUntil = cert.NotAfter
-                        };
-                    }
-                    return true;
+                    var socket = await ConnectAsync(context.DnsEndPoint, token);
+                    localAddress = AddressOf(socket.LocalEndPoint);
+                    return new NetworkStream(socket, ownsSocket: true);
                 }
+            };
+
+            handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, _) =>
+            {
+                if (certificate is X509Certificate2 cert)
+                {
+                    networkInfo = new NetworkInfo
+                    {
+                        CertificateCommonName = cert.SubjectName.Name?.Split(',').FirstOrDefault(s => s.Trim().StartsWith("CN="))?.Replace("CN=", "").Trim(),
+                        CertificateIssuer = cert.IssuerName.Name?.Split(',').FirstOrDefault(s => s.Trim().StartsWith("CN="))?.Replace("CN=", "").Trim(),
+                        CertificateValidUntil = cert.NotAfter
+                    };
+                }
+                return true;
             };
 
             // The token carries the request's own limit, which may be longer than HttpClient's 100 seconds
@@ -154,7 +166,6 @@ namespace Siren.Components.Services
 
             // The lookup takes the token too, or a resolver that hangs would hold the request past Cancel and its limit
             var remoteAddress = await ResolveRemoteAddressAsync(uri.Host, ct);
-            var localAddress = GetLocalAddress();
 
             var stopwatch = Stopwatch.StartNew();
             var phaseStopwatch = new Stopwatch();
@@ -224,6 +235,10 @@ namespace Siren.Components.Services
                 TotalDuration = stopwatch.Elapsed
             };
 
+            // Read before Headers, which splits the values it understands into parts
+            var allHeaders = response.Headers.NonValidated.Concat(response.Content.Headers.NonValidated)
+                .ToDictionary(h => h.Key, h => h.Value.ToList());
+
             result ??= new RequestResult
             {
                 HttpStatusCode = response.StatusCode,
@@ -232,6 +247,7 @@ namespace Siren.Components.Services
                 Duration = stopwatch.Elapsed,
                 ResponseContent = response.Content,
                 Headers = response.Headers.ToDictionary(h => h.Key, h => h.Value.FirstOrDefault()),
+                AllHeaders = allHeaders,
                 ActualRequestHeaders = actualRequestHeaders,
                 NetworkInfo = networkInfo,
                 Timeline = timeline
@@ -285,18 +301,28 @@ namespace Siren.Components.Services
             }
         }
 
-        private string? GetLocalAddress()
+        private static async Task<Socket> ConnectAsync(DnsEndPoint endPoint, CancellationToken ct)
         {
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
             try
             {
-                var host = Dns.GetHostEntry(Dns.GetHostName());
-                return host.AddressList.FirstOrDefault(ip => ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)?.ToString();
+                await socket.ConnectAsync(endPoint, ct);
+                return socket;
             }
-            catch (Exception ex)
+            catch
             {
-                _logger.LogDebug(ex, "Failed to resolve local address");
-                return null;
+                socket.Dispose();
+                throw;
             }
+        }
+
+        private static string? AddressOf(EndPoint? endPoint)
+        {
+            if (endPoint is not IPEndPoint { Address: var address })
+                return null;
+
+            // The socket speaks both IP versions, so it reports an IPv4 address in its IPv6 form
+            return (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
         }
 
         private HttpPayloadSize CalculateRequestSize(HttpRequest request, Dictionary<string, string> headers)
@@ -332,6 +358,7 @@ namespace Siren.Components.Services
 
             var record = new HistoryRecord()
             {
+                Timestamp = result.ReceivedAt,
                 HttpMethod = req.Method,
                 RequestId = req.Id,
                 RequestUri = req.RequestUri,

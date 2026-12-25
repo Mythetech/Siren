@@ -28,14 +28,12 @@
             <MudSplitPanel Horizontal="true" PanelGap="2" Transparent="true" MinPanelSize="150" Class="w-100 h-100">
                 <FirstPanel>
                     <MudPaper Height="100%" Elevation="0" Width="100%">
-                        <SirenErrorBoundary @ref="_requestBoundary" Area="request panel">
-                            <RequestPanel @ref="_requestPanel" SendClicked="HandleSendClicked" />
-                        </SirenErrorBoundary>
+                        <RequestPanel @ref="_requestPanel" SendClicked="HandleSendClicked" />
                     </MudPaper>
                 </FirstPanel>
                 <SecondPanel>
                     <MudPaper Height="100%" Elevation="0" Width="100%">
-                        <SirenErrorBoundary Area="response panel">
+                        <SirenErrorBoundary>
                             <ResponsePanel />
                         </SirenErrorBoundary>
                     </MudPaper>
@@ -88,11 +86,6 @@
     private MudSplitPanel _outerSplitter = default!;
 
     private RequestPanel _requestPanel = default!;
-
-    private SirenErrorBoundary? _requestBoundary;
-
-    // While the boundary shows its alert the panel is gone, and the reference still points at it
-    private RequestPanel? LiveRequestPanel => _requestBoundary?.ShowsError == true ? null : _requestPanel;
 
     private RequestContextPanel.RequestContextPanel _requestContextPanel = default!;
 
@@ -150,7 +143,7 @@
     }
 
     private Task HandleFormatRequest()
-        => LiveRequestPanel is { } panel ? InvokeAsync(() => panel.FormatDocumentAsync()) : Task.CompletedTask;
+        => _requestPanel == null ? Task.CompletedTask : InvokeAsync(() => _requestPanel.FormatDocumentAsync());
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -169,17 +162,17 @@
 
     protected async Task HandleFocusUri()
     {
-        if (LiveRequestPanel is { } panel)
+        if (_requestPanel != null)
         {
-            await panel.FocusUriInputAsync();
+            await _requestPanel.FocusUriInputAsync();
         }
     }
 
     protected async Task HandleFocusMethod()
     {
-        if (LiveRequestPanel is { } panel)
+        if (_requestPanel != null)
         {
-            await panel.FocusHttpMethodDropdownAsync();
+            await _requestPanel.FocusHttpMethodDropdownAsync();
         }
     }
 
@@ -197,13 +190,13 @@
 
         // The page may have been left while the request ran, and its fields are gone with it. The user
         // may also be working in another tab by now, and focus must not be pulled out of what they type.
-        if (_disposed || Tabs.Active.Id != tab.Id || LiveRequestPanel is not { } panel)
+        if (_disposed || Tabs.Active.Id != tab.Id)
             return;
 
         if (outcome == SendOutcome.MissingMethod)
-            await panel.FocusHttpMethodDropdownAsync();
+            await _requestPanel.FocusHttpMethodDropdownAsync();
         else if (outcome is SendOutcome.MissingUrl or SendOutcome.Failed or SendOutcome.TimedOut)
-            await panel.FocusUriInputAsync();
+            await _requestPanel.FocusUriInputAsync();
     }
 
     public void Dispose()

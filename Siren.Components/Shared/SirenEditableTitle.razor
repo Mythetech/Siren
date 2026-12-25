@@ -108,7 +108,7 @@
 
     protected async Task HandleKeyDown(KeyboardEventArgs args)
     {
-        if (args.Code == KeyCode.Enter.ToString() || args.Code == "NumpadEnter")
+        if (args.Code == "Enter" || args.Code == "NumpadEnter")
         {
             await HandleBlur();
         }

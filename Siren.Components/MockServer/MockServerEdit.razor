@@ -5,11 +5,11 @@
 @using Siren.Components.Shared
 @using Siren.Components.Shared.Notifications
 @using Siren.Components.Http
-@using BlazorMonaco
-@using BlazorMonaco.Editor
+@using Siren.Components.Editing
 @using Microsoft.JSInterop
-@using Mythetech.Framework.Infrastructure.Guards
-@implements IDisposable
+@using Mythetech.Editor.Core
+@using Siren.Components.Variables
+@implements IAsyncDisposable
 
 @if (_configuration == null)
 {
@@ -111,7 +111,7 @@ else
                                                 }
                                                 <SirenIconButton Icon="@SirenIcons.Delete" Color="Color.Error" Size="Size.Small"
                                                                  Class="hover-visible" Tooltip="Delete Endpoint"
-                                                                 OnClick="@(() => DeleteEndpoint(endpoint))" OnClick:stopPropagation="true" />
+                                                                 OnClick="@(() => DeleteEndpointAsync(endpoint))" OnClick:stopPropagation="true" />
                                             </SirenStack>
                                         </div>
                                     }
@@ -180,11 +180,9 @@ else
                                             </SirenStack>
                                         </div>
                                         <div class="mock-editor-body-container">
-                                            <JsGuard Name="monaco">
-                                                <StandaloneCodeEditor @ref="_editor" Id="mock-response-body-editor"
-                                                                      ConstructionOptions="EditorConstructionOptions"
-                                                                      OnDidChangeModelContent="OnEditorContentChanged" OnDidInit="OnEditorInit" />
-                                            </JsGuard>
+                                            <BodyEditor @ref="_editor" Document="@BodyDocument(_selectedEndpoint)"
+                                                        ContentType="@_selectedContentType" WordWrap="true"
+                                                        FallbackEnvironment="@VariableScope.MockFallback" />
                                         </div>
                                     </div>
                                 }
@@ -230,9 +228,9 @@ else
 
     private MockServerConfiguration? _configuration;
     private MockEndpoint? _selectedEndpoint;
-    private StandaloneCodeEditor? _editor;
+    private readonly Dictionary<Guid, EditorDocument> _bodies = [];
+    private BodyEditor? _editor;
     private string _selectedContentType = "application/json";
-    private bool _isEditorReady = false;
     private string _lastSavedName = "";
     private int _lastSavedPort;
 
@@ -251,17 +249,8 @@ else
     protected override void OnInitialized()
     {
         MockServerState.StateChanged += OnStateChanged;
-        AppState.OnAppStateChanged += (SirenAppState state) => StateHasChanged();
+        AppState.OnAppStateChanged += OnAppStateChanged;
         LoadConfiguration();
-    }
-
-    private async Task OnEditorInit()
-    {
-        _isEditorReady = true;
-        if (_selectedEndpoint != null)
-        {
-            await UpdateEditorContent();
-        }
     }
 
     private void LoadConfiguration()
@@ -284,36 +273,63 @@ else
         InvokeAsync(StateHasChanged);
     }
 
+    private void OnAppStateChanged(SirenAppState state)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    // Each endpoint keeps its document, and with it the undo history, for as long as the page is open
+    private EditorDocument BodyDocument(MockEndpoint endpoint)
+    {
+        if (!_bodies.TryGetValue(endpoint.Id, out var document))
+            document = _bodies[endpoint.Id] = new EditorDocument(endpoint.Response.Body ?? "");
+
+        return document;
+    }
+
+    private async Task StoreBodiesAsync(MockServerConfiguration configuration)
+    {
+        if (_editor != null)
+            await _editor.FlushAsync();
+
+        foreach (var endpoint in configuration.Endpoints)
+        {
+            if (_bodies.TryGetValue(endpoint.Id, out var document) && document.Snapshot() is { Version: > 0 } snapshot)
+                endpoint.Response.Body = snapshot.WithLineEndings(document);
+        }
+    }
+
     private void NavigateBack()
     {
         NavigationManager.NavigateTo("/mock-server");
     }
 
-    private void SaveConfiguration()
+    private async Task SaveConfiguration()
     {
         if (_configuration == null) return;
 
+        await StoreBodiesAsync(_configuration);
         MockServerState.SaveConfiguration(_configuration);
         _lastSavedName = _configuration.Name;
         _lastSavedPort = _configuration.Port;
         Snackbar.AddSirenSuccess("Configuration saved");
     }
 
-    private void HandleNameBlur()
+    private async Task HandleNameBlur()
     {
         if (_configuration == null) return;
         if (_configuration.Name != _lastSavedName)
         {
-            SaveConfiguration();
+            await SaveConfiguration();
         }
     }
 
-    private void HandlePortBlur()
+    private async Task HandlePortBlur()
     {
         if (_configuration == null) return;
         if (_configuration.Port != _lastSavedPort)
         {
-            SaveConfiguration();
+            await SaveConfiguration();
         }
     }
 
@@ -321,7 +337,7 @@ else
     {
         if (_configuration == null) return;
 
-        // Save before starting
+        await StoreBodiesAsync(_configuration);
         MockServerState.SaveConfiguration(_configuration);
         await MockServerState.StartServerAsync(_configuration.Id);
 
@@ -341,7 +357,7 @@ else
         Snackbar.AddSirenInfo("Mock server stopped");
     }
 
-    private async Task AddNewEndpoint()
+    private void AddNewEndpoint()
     {
         if (_configuration == null) return;
 
@@ -364,14 +380,12 @@ else
         _configuration.Endpoints.Add(endpoint);
         _selectedEndpoint = endpoint;
         _selectedContentType = "application/json";
-        await UpdateEditorContent();
     }
 
-    private async Task SelectEndpoint(MockEndpoint endpoint)
+    private void SelectEndpoint(MockEndpoint endpoint)
     {
         _selectedEndpoint = endpoint;
         UpdateContentTypeFromEndpoint();
-        await UpdateEditorContent();
     }
 
     private void UpdateContentTypeFromEndpoint()
@@ -386,81 +400,16 @@ else
         }
     }
 
-    private async Task OnContentTypeChanged(string value)
+    private void OnContentTypeChanged(string value)
     {
         _selectedContentType = value;
         if (_selectedEndpoint != null)
         {
             _selectedEndpoint.Response.Headers["Content-Type"] = value;
         }
-        await UpdateEditorLanguage();
     }
 
-    private async Task UpdateEditorLanguage()
-    {
-        if (_editor != null && _isEditorReady)
-        {
-            var language = _selectedContentType switch
-            {
-                "application/json" => "json",
-                "application/xml" => "xml",
-                "text/html" => "html",
-                _ => "plaintext"
-            };
-
-            try
-            {
-                var model = await _editor.GetModel();
-                if (model != null)
-                {
-                    await BlazorMonaco.Editor.Global.SetModelLanguage(JS, model, language);
-                }
-            }
-            catch (JSException)
-            {
-                // Editor not ready
-            }
-        }
-    }
-
-    private async Task UpdateEditorContent()
-    {
-        if (_editor != null && _isEditorReady && _selectedEndpoint != null)
-        {
-            try
-            {
-                await _editor.SetValue(_selectedEndpoint.Response.Body);
-
-                var language = _selectedContentType switch
-                {
-                    "application/json" => "json",
-                    "application/xml" => "xml",
-                    "text/html" => "html",
-                    _ => "plaintext"
-                };
-
-                var model = await _editor.GetModel();
-                if (model != null)
-                {
-                    await BlazorMonaco.Editor.Global.SetModelLanguage(JS, model, language);
-                }
-            }
-            catch (JSException)
-            {
-                // Editor not ready yet
-            }
-        }
-    }
-
-    private async Task OnEditorContentChanged(ModelContentChangedEvent e)
-    {
-        if (_selectedEndpoint != null && _editor != null)
-        {
-            _selectedEndpoint.Response.Body = await _editor.GetValue();
-        }
-    }
-
-    private void DeleteEndpoint(MockEndpoint endpoint)
+    private async Task DeleteEndpointAsync(MockEndpoint endpoint)
     {
         if (_configuration == null) return;
 
@@ -472,25 +421,11 @@ else
             if (_selectedEndpoint != null)
             {
                 UpdateContentTypeFromEndpoint();
-                _ = UpdateEditorContent();
             }
         }
-    }
 
-    private StandaloneEditorConstructionOptions EditorConstructionOptions(StandaloneCodeEditor editor)
-    {
-        return new StandaloneEditorConstructionOptions
-        {
-            AutomaticLayout = true,
-            Language = "json",
-            Value = _selectedEndpoint?.Response.Body ?? "{}",
-            Theme = MonacoTheme.For(AppState.IsDarkMode),
-            Minimap = new EditorMinimapOptions { Enabled = false },
-            FontSize = 13,
-            LineNumbers = "on",
-            ScrollBeyondLastLine = false,
-            WordWrap = "on"
-        };
+        if (_bodies.Remove(endpoint.Id, out var document))
+            await document.CloseAsync();
     }
 
     private async Task CopyToClipboard(string text)
@@ -508,10 +443,12 @@ else
         return $"width: calc(100% - {drawerWidth})";
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         MockServerState.StateChanged -= OnStateChanged;
-        AppState.OnAppStateChanged -= (SirenAppState state) => StateHasChanged();
+        AppState.OnAppStateChanged -= OnAppStateChanged;
 
+        foreach (var document in _bodies.Values)
+            await document.CloseAsync();
     }
 }

@@ -33,6 +33,11 @@ namespace Siren.Components.Http.Models
 
         public string RawBody { get; set; } = "";
 
+        /// <summary>
+        /// A JSON Schema for the body, as text, when the request came from a source that has one.
+        /// </summary>
+        public string? BodySchema { get; set; }
+
         public HttpRequest Copy()
         {
             return new HttpRequest
@@ -50,7 +55,8 @@ namespace Siren.Components.Http.Models
                 RetryAttempts = RetryAttempts,
                 Id = Guid.NewGuid(),
                 BodyType = BodyType,
-                RawBody = RawBody
+                RawBody = RawBody,
+                BodySchema = BodySchema
             };
         }
     }

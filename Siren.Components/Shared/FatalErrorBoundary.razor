@@ -1,0 +1,16 @@
+@using System.Runtime.ExceptionServices
+@inherits ErrorBoundaryBase
+@inject ILogger<FatalErrorBoundary> Logger
+
+@ChildContent
+
+@code {
+    protected override Task OnErrorAsync(Exception exception)
+    {
+        Logger.LogError(exception, "An error outside every other boundary stopped the UI");
+
+        // Throwing keeps the error fatal, so the reload message in index.html shows.
+        ExceptionDispatchInfo.Throw(exception);
+        return Task.CompletedTask;
+    }
+}

@@ -8,5 +8,10 @@ public interface IAppDataService
 {
     void PurgeSavedData();
     long GetAppDataSize();
+
+    /// <summary>
+    /// Raised when saved data could not be read or written because another copy of Siren kept it in use
+    /// </summary>
+    event Action? DataInUse;
 }
 

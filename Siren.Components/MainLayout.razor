@@ -32,7 +32,7 @@
 <MudDialogProvider />
 <MudSnackbarProvider />
 <GlobalCommandSnackbarProvider />
-<MonacoThemeSync />
+<DataInUseNotice />
 <DialogCommandProvider />
 <JsApiCommandProvider />
 <CommandPaletteHost BackgroundClass="siren-dialog" />
@@ -60,7 +60,9 @@
                       DarkModeToggled="@(() => AppState.IsDarkMode = !AppState.IsDarkMode)" />
     </MudDrawer>
     <MudMainContent Class="pl-2 pr-1 mud-height-full mud-width-full" Style="overflow:hidden;">
-        @Body
+        <SirenErrorBoundary @ref="_pageBoundary">
+            @Body
+        </SirenErrorBoundary>
     </MudMainContent>
     <NativeMenuDispatcher />
     <NativeMenuStateUpdater />
@@ -123,6 +125,8 @@
 
     private bool _hasRestoredEnvironment = false;
 
+    private SirenErrorBoundary? _pageBoundary;
+
     protected override void OnInitialized()
     {
         AppState.OnDarkModeChanged += HandleDarkModeChange;
@@ -131,6 +135,12 @@
         VariableState.StateChanged += HandleVariableStateChanged;
         PluginState.StateChanged += OnPluginStateChanged;
         NavigationManager.LocationChanged += OnLocationChanged;
+    }
+
+    // The router hands the layout its parameters again only when the page changes
+    protected override void OnParametersSet()
+    {
+        _pageBoundary?.Recover();
     }
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)

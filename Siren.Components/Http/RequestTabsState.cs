@@ -1,3 +1,4 @@
+using Siren.Components.Http.Comparison;
 using Siren.Components.Http.Models;
 using Siren.Components.Settings;
 
@@ -35,6 +36,8 @@ public class RequestTabsState
     public event Action<SirenNetworkRequest>? RequestChanged;
 
     public event Action<SirenNetworkRequest>? ResponseChanged;
+
+    public event Action<SirenNetworkRequest>? BaselineChanged;
 
     public event Action<SirenNetworkRequest>? SendingChanged;
 
@@ -141,8 +144,11 @@ public class RequestTabsState
     public void SetBodyType(Guid tabId, RequestBodyType bodyType)
         => Change(tabId, request => request.BodyType == bodyType, request => request.BodyType = bodyType);
 
-    public void SetRawBody(Guid tabId, string body)
-        => Change(tabId, request => request.RawBody == body, request => request.RawBody = body);
+    /// <summary>
+    /// Sets the body of the request the text was typed for, and does nothing once the tab holds another request.
+    /// </summary>
+    internal void SetRawBody(Guid tabId, HttpRequest typedFor, string body)
+        => Change(tabId, request => !ReferenceEquals(request, typedFor) || request.RawBody == body, request => request.RawBody = body);
 
     public void SetHeaders(Guid tabId, IEnumerable<KeyValuePair<string, string>> headers)
     {
@@ -186,15 +192,37 @@ public class RequestTabsState
     }
 
     /// <summary>
-    /// Stores a response on the tab that asked for it. Returns false when that tab has been closed.
+    /// Chooses the response the tab's responses are compared with. Null compares each with the one before it.
     /// </summary>
-    internal bool SetResponse(Guid tabId, RequestResult response, string displayText)
+    public void CompareWith(Guid tabId, ReceivedResponse? baseline)
+    {
+        var tab = Find(tabId);
+        if (tab == null || tab.Baseline == baseline)
+            return;
+
+        tab.Baseline = baseline;
+        BaselineChanged?.Invoke(tab);
+    }
+
+    /// <summary>
+    /// Stores a response on the tab that asked for it, and keeps the one it replaces to compare it with.
+    /// Returns false when that tab has been closed.
+    /// </summary>
+    internal bool SetResponse(Guid tabId, RequestResult response, string displayText, ResponseOrigin? origin = null)
     {
         var tab = Find(tabId);
         if (tab == null)
             return false;
 
+        if (tab.Response != null)
+        {
+            // Only its text is compared, so the bytes it was read from can go
+            tab.Response.ResponseContent = null;
+            tab.Previous = new ReceivedResponse(tab.Response, tab.Origin);
+        }
+
         tab.Response = response;
+        tab.Origin = origin;
         tab.DisplayText = displayText;
         ResponseChanged?.Invoke(tab);
         return true;
@@ -203,10 +231,11 @@ public class RequestTabsState
     private void Change(Guid tabId, Func<HttpRequest, bool> isUnchanged, Action<HttpRequest> apply)
     {
         var tab = Find(tabId);
-        if (tab?.Request == null || isUnchanged(tab.Request))
+        var request = tab?.Request;
+        if (tab == null || request == null || isUnchanged(request))
             return;
 
-        apply(tab.Request);
+        apply(request);
         RequestChanged?.Invoke(tab);
     }
 

@@ -1,14 +1,15 @@
 using AngleSharp.Dom;
-using BlazorMonaco.Editor;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using Mythetech.Editor;
 using Mythetech.Framework.Infrastructure.Files;
 using Mythetech.Framework.Infrastructure.MessageBus;
 using NSubstitute;
 using Shouldly;
+using Siren.Components.Editing;
 using Siren.Components.Http;
 using Siren.Components.Http.Commands;
 using Siren.Components.Http.Headers;
@@ -25,9 +26,6 @@ namespace Siren.Test.Components;
 
 public class RequestPanelTests : TestContext
 {
-    private const string GetValue = "blazorMonaco.editor.getValue";
-    private const string SetValue = "blazorMonaco.editor.setValue";
-
     private readonly RequestTabsState _tabs;
     private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
     private IConsumer<CommitRequestEdits>? _commitConsumer;
@@ -48,16 +46,18 @@ public class RequestPanelTests : TestContext
         Services.AddSingleton<RequestAuthenticationState>();
         Services.AddSingleton(Substitute.For<IFileOpenService>());
         Services.AddLogging();
-        this.AddReadyJsGuards();
+        this.AddEditors();
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.AddMudServicesWithPopover();
     }
 
-    // Monaco tells BlazorMonaco about a change by calling this method from JavaScript
-    private static Task RaiseEditorChangeAsync(IRenderedComponent<RequestPanel> cut)
+    private static MtCodeEditor Editor(IRenderedComponent<RequestPanel> cut) => cut.FindComponent<MtCodeEditor>().Instance;
+
+    // What the editor does with typing, once it has crossed from the browser
+    private static void Type(IRenderedComponent<RequestPanel> cut, string text)
     {
-        var monaco = cut.FindComponent<StandaloneCodeEditor>();
-        return cut.InvokeAsync(() => monaco.Instance.EventCallback("OnDidChangeModelContent", "{}"));
+        var document = Editor(cut).Document.ShouldNotBeNull();
+        document.Edit("test", document.Text.Length, document.Text.Length, text);
     }
 
     private static Task ShowHeadersViewAsync(IRenderedComponent<RequestPanel> cut)
@@ -97,11 +97,12 @@ public class RequestPanelTests : TestContext
     private static string SendButtonText(IRenderedComponent<RequestPanel> cut)
         => cut.Find(".send-request-button").TextContent.Trim();
 
-    [Fact(DisplayName = "Typing in the URL field writes nothing to the body editor")]
-    public async Task TypingUrl_DoesNotWriteToBodyEditor()
+    [Fact(DisplayName = "Typing in the URL field leaves the body editor's document alone")]
+    public async Task TypingUrl_KeepsTheBodyDocument()
     {
-        _tabs.SetRawBody(_tabs.Active.Id, """{"name":"Ada"}""");
+        _tabs.ReplaceRequest(_tabs.Active.Id, new HttpRequest { RawBody = """{"name":"Ada"}""" });
         var cut = RenderComponent<RequestPanel>();
+        var document = Editor(cut).Document;
 
         await cut.Find("input.tokenized-input").InputAsync(new ChangeEventArgs { Value = "https://api.example.com/users" });
         // Lets anything the input queued on the renderer finish before the editor is checked
@@ -110,50 +111,90 @@ public class RequestPanelTests : TestContext
         var request = _tabs.Active.Request.ShouldNotBeNull();
         request.RequestUri.ShouldBe("https://api.example.com/users");
         request.RawBody.ShouldBe("""{"name":"Ada"}""");
-        JSInterop.Invocations[SetValue].ShouldBeEmpty();
+        Editor(cut).Document.ShouldBeSameAs(document);
     }
 
     [Fact(DisplayName = "Typing in the body editor reaches the active tab")]
-    public async Task TypingBody_ReachesActiveTab()
+    public void TypingBody_ReachesActiveTab()
     {
-        JSInterop.Setup<string>(GetValue, _ => true).SetResult("""{"name":"Ada"}""");
         var cut = RenderComponent<RequestPanel>();
 
-        await RaiseEditorChangeAsync(cut);
+        Type(cut, """{"name":"Ada"}""");
 
-        _tabs.Active.Request.ShouldNotBeNull().RawBody.ShouldBe("""{"name":"Ada"}""");
+        cut.WaitForAssertion(() => _tabs.Active.Request.ShouldNotBeNull().RawBody.ShouldBe("""{"name":"Ada"}"""));
     }
 
-    [Fact(DisplayName = "Text still being read when the tab changes is stored in the tab it was typed in")]
-    public async Task TextReadAfterTabSwitch_StaysWithItsTab()
+    [Fact(DisplayName = "Each tab's body is edited in its own document, which it gets back on return")]
+    public void SwitchingTabs_SwitchesDocuments()
     {
         var first = _tabs.Active;
-        var read = JSInterop.Setup<string>(GetValue, _ => true);
         var cut = RenderComponent<RequestPanel>();
-        var change = RaiseEditorChangeAsync(cut);
+        Type(cut, "first");
+        var document = Editor(cut).Document;
 
-        var second = _tabs.OpenNew();
-        cut.WaitForAssertion(() => cut.FindComponent<SirenEditor>().Instance.DocumentId.ShouldBe(second.Id));
-        read.SetResult("typed in the first tab");
-        await change;
+        _tabs.OpenNew();
+        cut.WaitForAssertion(() => Editor(cut).Document.ShouldNotBeSameAs(document));
+        Type(cut, "second");
+        _tabs.Activate(first.Id);
 
-        first.Request.ShouldNotBeNull().RawBody.ShouldBe("typed in the first tab");
-        second.Request.ShouldNotBeNull().RawBody.ShouldBe("");
+        cut.WaitForAssertion(() => Editor(cut).Document.ShouldBeSameAs(document));
+        document.ShouldNotBeNull().Text.ShouldBe("first");
     }
 
-    [Fact(DisplayName = "CommitRequestEdits waits until text still being read has reached the tab")]
-    public async Task CommitRequestEdits_WaitsForPendingText()
+    [Fact(DisplayName = "A request loaded into the tab replaces the body on screen")]
+    public void ReplacedRequest_ShowsItsBody()
     {
-        var read = JSInterop.Setup<string>(GetValue, _ => true);
         var cut = RenderComponent<RequestPanel>();
-        var change = RaiseEditorChangeAsync(cut);
+        Type(cut, "typed");
 
-        var commit = _commitConsumer.ShouldNotBeNull().Consume(new CommitRequestEdits());
-        commit.IsCompleted.ShouldBeFalse();
-        read.SetResult("typed");
-        await Task.WhenAll(change, commit);
+        _tabs.ReplaceRequest(_tabs.Active.Id, new HttpRequest { RawBody = "loaded" });
+
+        cut.WaitForAssertion(() => Editor(cut).Document.ShouldNotBeNull().Text.ShouldBe("loaded"));
+        _tabs.Active.Request.ShouldNotBeNull().RawBody.ShouldBe("loaded");
+    }
+
+    [Fact(DisplayName = "CommitRequestEdits has the body in the tab by the time it completes")]
+    public async Task CommitRequestEdits_StoresTheBody()
+    {
+        var cut = RenderComponent<RequestPanel>();
+        Type(cut, "typed");
+
+        await _commitConsumer.ShouldNotBeNull().Consume(new CommitRequestEdits());
 
         _tabs.Active.Request.ShouldNotBeNull().RawBody.ShouldBe("typed");
+    }
+
+    [Fact(DisplayName = "Formatting does nothing while the body is not on screen")]
+    public async Task Format_WithoutTheBodyOnScreen_DoesNothing()
+    {
+        var cut = RenderComponent<RequestPanel>();
+        Type(cut, """{"a":}""");
+        await ShowHeadersViewAsync(cut);
+
+        await cut.InvokeAsync(cut.Instance.FormatDocumentAsync);
+
+        Services.GetRequiredService<ISnackbar>().ShownSnackbars.ShouldBeEmpty();
+    }
+
+    [Fact(DisplayName = "The Content-Type header decides the body's language")]
+    public void ContentType_DecidesTheLanguage()
+    {
+        var cut = RenderComponent<RequestPanel>();
+        Editor(cut).Language.ShouldBe(EditorLanguage.Json);
+
+        _tabs.SetHeaders(_tabs.Active.Id, [new("content-type", "application/xml")]);
+
+        cut.WaitForAssertion(() => Editor(cut).Language.ShouldBe(EditorLanguage.Xml));
+    }
+
+    [Fact(DisplayName = "The body editor gets the schema the request came with")]
+    public void Schema_ReachesTheEditor()
+    {
+        _tabs.ReplaceRequest(_tabs.Active.Id, new HttpRequest { BodySchema = """{"type":"object"}""" });
+
+        var cut = RenderComponent<RequestPanel>();
+
+        cut.FindComponent<BodyEditor>().Instance.Schema.ShouldBe("""{"type":"object"}""");
     }
 
     [Fact(DisplayName = "Header rows follow the active tab")]

@@ -1,16 +1,21 @@
-﻿using Bunit;
+﻿using System.Reflection;
+using System.Text.Json;
+using Bunit;
 using MudBlazor;
 using MudBlazor.Services;
 using Microsoft.Extensions.DependencyInjection;
-using Mythetech.Framework.Infrastructure.Guards;
-using NSubstitute;
+using Mythetech.Editor;
 using Siren.Components.Http;
 using Siren.Components.Settings;
+using Siren.Components.Variables;
 
 namespace Siren.Test.Infrastructure
 {
     public static class TestContextExtensions
     {
+        private const string EditorModule = "http://localhost/_content/Mythetech.Editor/js/mt-editor.js";
+        private const string AttachResult = "Mythetech.Editor.Interop.AttachResult";
+
         public static IRenderedComponent<MudPopoverProvider> AddMudServicesWithPopover(this TestContext context)
         {
             context.Services.AddMudServices();
@@ -23,15 +28,25 @@ namespace Siren.Test.Infrastructure
         }
 
         /// <summary>
-        /// Makes every JsGuard render its content at once, as it does in the app once the script has loaded.
-        /// Call it before AddMudServicesWithPopover, which locks service registration.
+        /// Registers what the editors need besides the app's own states. Call it before AddMudServicesWithPopover,
+        /// which locks service registration.
         /// </summary>
-        public static void AddReadyJsGuards(this TestContext context)
+        public static void AddEditors(this TestContext context)
         {
-            var guards = Substitute.For<IJsGuardService>();
-            guards.IsReady(Arg.Any<string>()).Returns(true);
-            context.Services.AddSingleton(guards);
+            context.Services.AddMythetechEditor();
+            context.Services.AddSingleton<VariableLookup>();
+            context.Services.AddSingleton<RequestBodyDocuments>();
+
+            var view = context.JSInterop.SetupModule(EditorModule).SetupModule("createView", _ => true);
+            typeof(TestContextExtensions).GetMethod(nameof(AnswerAttach), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(typeof(MtCodeEditor).Assembly.GetType(AttachResult, throwOnError: true)!)
+                .Invoke(null, [view]);
         }
+
+        // The editor's result type is internal, and loose mode would answer with a null the real script never returns
+        private static void AnswerAttach<TResult>(BunitJSInterop view) =>
+            view.Setup<TResult>("attachDocument", _ => true)
+                .SetResult(JsonSerializer.Deserialize<TResult>("""{"Reused":false,"ClientId":"view","Version":0}""")!);
 
         /// <summary>
         /// Registers the request tabs state and the app state built on it, and returns the tabs state so

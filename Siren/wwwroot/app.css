@@ -110,23 +110,28 @@ a, .btn-link {
     align-self: center;
 }
 
+/* The fallback colors are for an error at startup, before the theme is on the page. */
 #blazor-error-ui {
-    background: lightyellow;
-    bottom: 0;
-    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    background-color: var(--mud-palette-surface, #fff);
+    border-radius: var(--mud-default-borderradius, 0.5em);
+    bottom: 16px;
+    color: var(--mud-palette-text-primary, #000);
     display: none;
-    left: 0;
-    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    left: auto;
+    max-width: calc(100vw - 32px);
+    padding: 0;
     position: fixed;
-    width: 100%;
-    z-index: 1000;
+    right: 16px;
+    width: auto;
+    z-index: 100000;
 }
 
+    #blazor-error-ui .reload {
+        text-decoration: none;
+    }
+
     #blazor-error-ui .dismiss {
-        cursor: pointer;
-        position: absolute;
-        right: 0.75rem;
-        top: 0.5rem;
+        position: static;
     }
 
 @media (max-width: 767.98px) {
@@ -307,24 +312,6 @@ a, .btn-link {
         background-color: var(--mud-palette-tertiary-hover);
         box-shadow: 0 0 4px 2px var(--mud-palette-tertiary);
     }
-
-.monaco-editor-container {
-    min-height: 100px;
-    height: 100%;
-    width: 100%;
-    padding: 1em;
-}
-
-.monaco-editor .lines-content,
-.monaco-editor .view-line,
-.monaco-editor .view-lines {
-    -webkit-user-select: all!important;
-    -ms-user-select: all;
-    -khtml-user-select: all;
-    -moz-user-select: all;
-    -o-user-select: all;
-    user-select: all!important;
-}
 
 .mud-icon-size-small {
     font-size: 1rem;
