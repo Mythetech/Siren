@@ -15,6 +15,12 @@ public class AppDataService : IAppDataService
         _database = database;
     }
 
+    public event Action? DataInUse
+    {
+        add => _database.GaveUp += value;
+        remove => _database.GaveUp -= value;
+    }
+
     public void PurgeSavedData() => _database.Delete();
 
     public long GetAppDataSize()

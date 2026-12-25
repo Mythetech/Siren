@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 using LiteDB;
@@ -11,17 +13,16 @@ namespace Siren.Infrastructure;
 /// </summary>
 public sealed class SirenDatabase
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
     private readonly ILogger<SirenDatabase> _logger;
-    private readonly string _mutexName;
+    private readonly TimeSpan _patience;
     private readonly Lock _gate = new();
 
-    public SirenDatabase(string path, ILogger<SirenDatabase> logger)
+    public SirenDatabase(string path, ILogger<SirenDatabase> logger, TimeSpan? patience = null)
     {
         FilePath = Path.GetFullPath(path);
         _logger = logger;
-        _mutexName = "Siren-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(FilePath.ToLowerInvariant())));
+        _patience = patience ?? TimeSpan.FromSeconds(10);
+        LockName = "Siren-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(FilePath.ToLowerInvariant())));
     }
 
     public static string DefaultPath => Path.Combine(
@@ -30,12 +31,23 @@ public sealed class SirenDatabase
 
     public string FilePath { get; }
 
+    /// <summary>
+    /// Names the lock every process with this file takes, built from the full path so other files have their own.
+    /// </summary>
+    public string LockName { get; }
+
+    /// <summary>
+    /// Raised when an operation was given up, and so not saved, because the file stayed in use.
+    /// </summary>
+    public event Action? GaveUp;
+
     public string DamagedCopyPath => Beside("-damaged");
 
     private string LogFilePath => Beside("-log");
 
     /// <summary>
-    /// Runs work on the open database. The work must not call back into this class, and must read what it returns to the end.
+    /// Runs work on the open database. The work must be synchronous, not call back into this class, and read what it
+    /// returns to the end. Throws <see cref="TimeoutException"/> when the file stays in use.
     /// </summary>
     public T Run<T>(Func<LiteDatabase, T> work) => InTurn(() =>
     {
@@ -85,34 +97,64 @@ public sealed class SirenDatabase
 
     private T InTurn<T>(Func<T> work)
     {
-        lock (_gate)
+        if (_gate.IsHeldByCurrentThread)
+            throw new InvalidOperationException("Work on the database can't start more work on it");
+
+        if (TryInTurn(work, out var result))
+            return result;
+
+        _logger.LogError("Gave up on a database operation because the file stayed in use for {Patience}", _patience);
+        GaveUp?.Invoke();
+        throw new TimeoutException("The database stayed in use");
+    }
+
+    private bool TryInTurn<T>(Func<T> work, [MaybeNullWhen(false)] out T result)
+    {
+        result = default;
+        var started = Stopwatch.GetTimestamp();
+
+        if (!_gate.TryEnter(_patience))
+            return false;
+
+        try
         {
             using var mutex = OpenMutex();
             if (mutex is null)
-                return work();
+            {
+                result = work();
+                return true;
+            }
 
-            Wait(mutex);
+            var left = _patience - Stopwatch.GetElapsedTime(started);
+            if (!TryTake(mutex, left > TimeSpan.Zero ? left : TimeSpan.Zero))
+                return false;
+
             try
             {
-                return work();
+                result = work();
+                return true;
             }
             finally
             {
                 mutex.ReleaseMutex();
             }
         }
+        finally
+        {
+            _gate.Exit();
+        }
     }
 
-    private static void Wait(Mutex mutex)
+    private static bool TryTake(Mutex mutex, TimeSpan patience)
     {
         try
         {
-            if (!mutex.WaitOne(Patience))
-                throw new TimeoutException("Another copy of Siren kept the database in use");
+            return mutex.WaitOne(patience);
         }
         catch (AbandonedMutexException)
         {
             // A copy that crashed held it. It is ours now, and LiteDB recovers the log when it opens the file.
+            return true;
         }
     }
 
@@ -120,7 +162,7 @@ public sealed class SirenDatabase
     {
         try
         {
-            return new Mutex(_mutexName, new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false });
+            return new Mutex(LockName, new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException or PlatformNotSupportedException)
         {

@@ -51,10 +51,9 @@ namespace Siren.History
         {
             lock (_gate)
             {
-                _history ??= LoadHistory();
-
                 try
                 {
+                    _history ??= LoadHistory();
                     _history.Add(record);
 
                     _repository.UpsertHistoryRecord(record);
@@ -88,13 +87,13 @@ namespace Siren.History
 
                 try
                 {
-                    _history.Clear();
-
                     _repository.DeleteAllHistoryRecords();
+
+                    _history.Clear();
 
                     HistoryRecordsChanged?.Invoke(_history);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not TimeoutException)
                 {
                     _logger.LogError(ex, "Error deleting all history records");
                 }
