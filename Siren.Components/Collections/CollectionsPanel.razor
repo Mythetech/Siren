@@ -218,9 +218,10 @@
         {
             var collection = _collections.FirstOrDefault(x => x.Id == id);
 
-            CollectionsService.RemoveRequestFromCollection(id, request.Id);
-
+            // By reference, because older collections can hold two requests with the same id
             collection.Requests.Remove(request);
+
+            CollectionsService.UpdateCollection(collection);
             
             Snackbar.AddSuccessWithUndo("Successfully removed request", () => RestoreRequest(collection, request));
         }
@@ -290,12 +291,13 @@
         if (collection == null || req == null || req?.Request == null)
             return;
 
-        CollectionsService.AddRequestToCollection(collectionId, req.Request);
+        var saved = req.Request.Copy();
+        CollectionsService.AddRequestToCollection(collectionId, saved);
 
         if (collection.Requests == null)
         {
             collection.Requests ??= new();
-            collection.Requests.Add(req.Request);
+            collection.Requests.Add(saved);
         }
 
         StateHasChanged();
