@@ -5,6 +5,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Siren.Components.History;
 using Siren.Components.Http.Models;
@@ -25,6 +26,13 @@ namespace Siren.Components.Services
         private readonly ILogger<HttpRequestClient> _logger;
         private readonly SettingsState _settings;
         private readonly ICookieService _cookieService;
+
+        // The pairs of a message's Cookie header that came from the stored cookies
+        private static readonly HttpRequestOptionsKey<IReadOnlyList<string>> StoredCookies = new("Siren.StoredCookies");
+
+        // Servers put any byte in a cookie. It is read as Latin-1, so writing it the same way returns it unchanged
+        private static readonly Encoding CookieEncoding =
+            Encoding.GetEncoding("latin1", EncoderFallback.ExceptionFallback, DecoderFallback.ReplacementFallback);
 
         // CancellationTokenSource cannot time anything longer than this
         private static readonly TimeSpan LongestTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
@@ -116,6 +124,11 @@ namespace Siren.Components.Services
 
             var handler = new SocketsHttpHandler
             {
+                // Siren follows redirects and keeps cookies itself
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                RequestHeaderEncodingSelector = (name, _) => IsHeader(name, CookieHeader.Name) ? CookieEncoding : null,
+
                 // Read from the connection, because macOS can hold a lookup of its own name for a permission prompt
                 ConnectCallback = async (context, token) =>
                 {
@@ -177,7 +190,7 @@ namespace Siren.Components.Services
             try
             {
                 phaseStopwatch.Restart();
-                response = await client.SendAsync(httpRequestMessage, HttpCompletionOption.ResponseHeadersRead, ct);
+                response = await SendFollowingRedirectsAsync(client, request!, httpRequestMessage, ct);
                 waitingForResponse = phaseStopwatch.Elapsed;
 
                 // Only the headers have arrived, so the body is still a network read that has to stay cancellable
@@ -266,6 +279,82 @@ namespace Siren.Components.Services
 
             return result;
         }
+
+        private async Task<HttpResponseMessage> SendFollowingRedirectsAsync(
+            HttpClient client, HttpRequest request, HttpRequestMessage message, CancellationToken ct)
+        {
+            var keepCredentials = true;
+
+            for (var followed = 0; ; followed++)
+            {
+                var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct);
+
+                if (followed == Redirects.Limit || Redirects.TargetOf(response, message.RequestUri!) is not { } target)
+                    return response;
+
+                var received = _cookieService.ParseCookies(response);
+
+                // Once dropped they stay dropped, even when a later redirect leads back
+                keepCredentials = keepCredentials && Redirects.IsSameOrigin(message.RequestUri!, target);
+                var previous = message;
+                message = CreateRedirected(request, message, response.StatusCode, target, keepCredentials);
+
+                if (keepCredentials)
+                    AddOwnCookies(message, previous, NamesReplaced(received, target));
+
+                AddCookiesToRequest(message);
+                response.Dispose();
+            }
+        }
+
+        private HttpRequestMessage CreateRedirected(
+            HttpRequest request, HttpRequestMessage previous, HttpStatusCode status, Uri target, bool keepCredentials)
+        {
+            var method = Redirects.MethodAfter(status, previous.Method);
+            var message = new HttpRequestMessage(method, target)
+            {
+                Content = method == previous.Method ? previous.Content : null
+            };
+
+            foreach (var header in previous.Headers.NonValidated)
+            {
+                // Which stored cookies belong on the request depends on where it goes
+                if (IsHeader(header.Key, CookieHeader.Name) || (message.Content is null && IsHeader(header.Key, "Transfer-Encoding")))
+                    continue;
+
+                message.Headers.TryAddWithoutValidation(header.Key,
+                    keepCredentials ? header.Value : Redirects.ValuesForAnotherOrigin(header.Key, header.Value, Typed(header.Key)));
+            }
+
+            return message;
+
+            IReadOnlyList<string> Typed(string name)
+                => (request.Headers ?? []).Where(header => IsHeader(header.Key, name)).Select(header => header.Value).ToList();
+        }
+
+        // A cookie the server has just set or ended replaces the one the user gave, if it applies to the next address
+        private HashSet<string> NamesReplaced(List<Cookie> received, Uri target)
+        {
+            var applying = _cookieService.GetCookies(target).Select(cookie => (cookie.Name, cookie.Value)).ToHashSet();
+
+            return received.Where(cookie => cookie.Expired || applying.Contains((cookie.Name, cookie.Value)))
+                .Select(cookie => cookie.Name)
+                .ToHashSet();
+        }
+
+        private static void AddOwnCookies(HttpRequestMessage message, HttpRequestMessage previous, IReadOnlySet<string> replaced)
+        {
+            var stored = previous.Options.TryGetValue(StoredCookies, out var pairs) ? pairs : [];
+            var own = CookiesOf(previous).Except(stored).Where(pair => !replaced.Contains(CookieHeader.NameOf(pair))).ToList();
+
+            if (own.Count > 0)
+                message.Headers.TryAddWithoutValidation(CookieHeader.Name, string.Join("; ", own));
+        }
+
+        private static List<string> CookiesOf(HttpRequestMessage message)
+            => message.Headers.NonValidated.TryGetValues(CookieHeader.Name, out var values) ? values.SelectMany(CookieHeader.Pairs).ToList() : [];
+
+        private static bool IsHeader(string name, string other) => string.Equals(name, other, StringComparison.OrdinalIgnoreCase);
 
         protected internal virtual Task<IPAddress[]> ResolveHostAsync(string host, CancellationToken ct)
             => Dns.GetHostAddressesAsync(host, ct);
@@ -406,19 +495,19 @@ namespace Siren.Components.Services
 
         private void AddCookiesToRequest(HttpRequestMessage request)
         {
-            var requestUri = request.RequestUri;
+            var own = CookiesOf(request);
+            var ownNames = own.Select(CookieHeader.NameOf).ToHashSet();
+            var stored = _cookieService.GetCookies(request.RequestUri!)
+                .Where(cookie => !ownNames.Contains(cookie.Name))
+                .Select(cookie => $"{cookie.Name}={cookie.Value}")
+                .ToList();
 
-            var applicableCookies = _cookieService.GetCookies().Where(c =>
-                (string.IsNullOrEmpty(c.Domain) || c.Domain == requestUri.Host) &&
-                (string.IsNullOrEmpty(c.Path) || requestUri.AbsolutePath.StartsWith(c.Path)) &&
-                (!(c.Expires == default) || c.Expires > DateTimeOffset.Now) &&
-                (!c.Secure || requestUri.Scheme == Uri.UriSchemeHttps));
+            if (stored.Count == 0)
+                return;
 
-            if (applicableCookies.Any())
-            {
-                var cookieHeader = string.Join("; ", applicableCookies.Select(c => $"{c.Name}={c.Value}"));
-                request.Headers.Add("Cookie", cookieHeader);
-            }
+            request.Options.Set(StoredCookies, stored);
+            request.Headers.Remove(CookieHeader.Name);
+            request.Headers.TryAddWithoutValidation(CookieHeader.Name, string.Join("; ", own.Concat(stored)));
         }
 
         private static void AddAuthenticationToRequest(HttpRequestMessage message, RequestCredential? credential)
@@ -452,7 +541,7 @@ namespace Siren.Components.Services
 
             foreach (var header in request.Headers)
             {
-                headers[header.Key] = string.Join(", ", header.Value);
+                headers[header.Key] = string.Join(IsHeader(header.Key, CookieHeader.Name) ? "; " : ", ", header.Value);
             }
 
             if (request.Content != null)

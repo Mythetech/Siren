@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -20,7 +22,16 @@ public sealed class EchoHostFixture : IAsyncLifetime
     private WebApplication? _app;
     private readonly ConcurrentDictionary<string, HeldResponse> _held = new();
 
+    private int _redirects;
+
     public string BaseUrl { get; private set; } = "";
+
+    /// <summary>
+    /// This host under another name, which makes it another origin.
+    /// </summary>
+    public string OtherOrigin => BaseUrl.Replace("127.0.0.1", "localhost");
+
+    public int RedirectsServed => Volatile.Read(ref _redirects);
 
     /// <summary>
     /// Reserves a URL on the given route whose response the host holds back until the test releases it.
@@ -38,12 +49,26 @@ public sealed class EchoHostFixture : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.RequestHeaderEncodingSelector = _ => Encoding.UTF8;
+            options.ResponseHeaderEncodingSelector = _ => Encoding.UTF8;
+        });
 
         _app = builder.Build();
         _app.MapMethods("/echo", SupportedVerbs, EchoHandlerAsync);
         _app.MapGet("/slow", SlowHandlerAsync);
         _app.MapGet("/slow-body", SlowBodyHandlerAsync);
         _app.MapGet("/abort", AbortHandler);
+        _app.MapGet("/latin-cookie", (HttpContext ctx, string value) => ctx.Response.Headers.SetCookie = $"name={value}; Path=/");
+        _app.MapMethods("/redirect", SupportedVerbs, (HttpContext ctx) =>
+        {
+            Interlocked.Increment(ref _redirects);
+            ctx.Response.StatusCode = int.Parse(ctx.Request.Query["status"].ToString());
+            ctx.Response.Headers.SetCookie = ctx.Request.Query.TryGetValue("cookie", out var cookie) ? cookie.ToString() : "hop=1; Path=/";
+            if (ctx.Request.Query.TryGetValue("to", out var to))
+                ctx.Response.Headers.Location = to == "self" ? ctx.Request.GetEncodedUrl() : to.ToString();
+        });
         _app.MapGet("/plain", (HttpContext ctx) => ctx.Response.WriteAsync("plain text, not JSON"));
         _app.MapGet("/cookies", (HttpContext ctx) =>
         {
