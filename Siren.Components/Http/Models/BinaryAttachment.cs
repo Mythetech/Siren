@@ -17,6 +17,29 @@ namespace Siren.Components.Http.Models
 
         public long Size { get; set; }
 
+        /// <summary>
+        /// The file's contents. Only the text form is saved, so that is read when the bytes are gone.
+        /// </summary>
+        /// <exception cref="AttachmentUnavailableException">Neither form is there.</exception>
+        public byte[] GetContents()
+        {
+            if (Data is not null)
+                return Data;
+
+            // An empty file has no text to save either
+            if (string.IsNullOrEmpty(DataBase64))
+                return Size == 0 ? [] : throw new AttachmentUnavailableException(FileName);
+
+            try
+            {
+                return Convert.FromBase64String(DataBase64);
+            }
+            catch (FormatException)
+            {
+                throw new AttachmentUnavailableException(FileName);
+            }
+        }
+
         public BinaryAttachment Copy()
         {
             return new BinaryAttachment

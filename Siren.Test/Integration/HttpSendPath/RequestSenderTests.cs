@@ -129,6 +129,21 @@ public class RequestSenderTests : IClassFixture<EchoHostFixture>
         ReceivedResponse.From(record.ShouldNotBeNull()).ShouldNotBeNull().Origin.ShouldBe(tab.Origin.ShouldNotBeNull());
     }
 
+    [Fact(DisplayName = "A request whose file is gone is not sent, and the message names the file")]
+    public async Task MissingFile_IsNotSent()
+    {
+        var client = Substitute.For<IHttpRequestClient>();
+        var tab = OpenTab(EchoUrl, HttpMethod.Put);
+        tab.Request!.BodyType = RequestBodyType.Binary;
+        tab.Request.BinaryAttachments = [new BinaryAttachment { FileName = "avatar.png", Size = 3 }];
+
+        var outcome = await CreateSender(client: client).SendAsync(tab.Id);
+
+        outcome.ShouldBe(SendOutcome.Failed);
+        await client.DidNotReceive().SendHttpRequestAsync(Arg.Any<HttpRequest>(), Arg.Any<CancellationToken>());
+        await ShouldHaveNotifiedAsync("The contents of avatar.png are missing. Attach the file again to send this request.", Severity.Error);
+    }
+
     [Fact(DisplayName = "Only the sending tab is marked as sending, and only while it sends")]
     public async Task IsSending_TracksTheSendingTab()
     {

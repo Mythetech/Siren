@@ -133,7 +133,7 @@ public class RequestComposer : IRequestComposer
 
     private static ByteArrayContent FileContent(BinaryAttachment attachment)
     {
-        var content = new ByteArrayContent(attachment.Data ?? []);
+        var content = new ByteArrayContent(attachment.GetContents());
         content.Headers.ContentType = new MediaTypeHeaderValue(attachment.ContentType);
         return content;
     }

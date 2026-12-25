@@ -1,3 +1,4 @@
+using LiteDB;
 using NSubstitute;
 using Shouldly;
 using Siren.Components.Http;
@@ -212,6 +213,73 @@ public class RequestComposerTests
         template.RawBody.ShouldBe("""{"host":"{{host}}"}""");
         template.Headers.ShouldBe([new KeyValuePair<string, string>("X-Host", "{{host}}")]);
         template.Content.ShouldBeNull();
+    }
+
+    // What a saved request looks like once the app has been closed and opened again
+    private static HttpRequest SaveAndLoad(HttpRequest request)
+    {
+        using var database = new LiteDatabase(new MemoryStream());
+        var requests = database.GetCollection<HttpRequest>();
+        requests.Insert(request);
+        return requests.FindAll().Single();
+    }
+
+    private static HttpRequest FileUpload(RequestBodyType bodyType, params byte[] data) => new()
+    {
+        BodyType = bodyType,
+        BinaryAttachments =
+        [
+            new BinaryAttachment
+            {
+                FileName = "avatar.png",
+                ContentType = "image/png",
+                Data = data,
+                DataBase64 = Convert.ToBase64String(data),
+                Size = data.Length,
+            }
+        ],
+    };
+
+    [Fact(DisplayName = "A file in a saved request is sent whole after a restart")]
+    public async Task SavedFile_IsSentWhole()
+    {
+        var composed = await ComposeAsync(SaveAndLoad(FileUpload(RequestBodyType.Binary, 1, 2, 3)));
+
+        (await composed.Request.Content.ReadAsByteArrayAsync()).ShouldBe([1, 2, 3]);
+    }
+
+    [Fact(DisplayName = "A file in a saved multipart request is sent whole after a restart")]
+    public async Task SavedMultipartFile_IsSentWhole()
+    {
+        var composed = await ComposeAsync(SaveAndLoad(FileUpload(RequestBodyType.MultipartFormData, 1, 2, 3)));
+
+        var part = composed.Request.Content.ShouldBeOfType<MultipartFormDataContent>().ShouldHaveSingleItem();
+        (await part.ReadAsByteArrayAsync()).ShouldBe([1, 2, 3]);
+    }
+
+    [Fact(DisplayName = "A file that is really empty can still be sent after a restart")]
+    public async Task SavedEmptyFile_IsSentEmpty()
+    {
+        var composed = await ComposeAsync(SaveAndLoad(FileUpload(RequestBodyType.Binary)));
+
+        (await composed.Request.Content.ReadAsByteArrayAsync()).ShouldBeEmpty();
+    }
+
+    [Theory(DisplayName = "A file whose contents are gone stops the send instead of going out empty")]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not base64")]
+    public async Task FileWithoutContents_IsRefused(string? saved)
+    {
+        var request = new HttpRequest
+        {
+            BodyType = RequestBodyType.Binary,
+            BinaryAttachments = [new BinaryAttachment { FileName = "avatar.png", DataBase64 = saved, Size = 3 }],
+        };
+
+        var error = await Should.ThrowAsync<AttachmentUnavailableException>(() => ComposeAsync(request));
+
+        error.FileName.ShouldBe("avatar.png");
     }
 
     [Fact(DisplayName = "The composed request keeps the method, body type and unresolved raw body")]
