@@ -7,8 +7,10 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Shouldly;
 using Siren.Components;
+using Siren.Components.History;
 using Siren.Components.Http;
 using Siren.Components.Http.Commands;
+using Siren.Components.Http.Comparison;
 using Siren.Components.Http.Models;
 using Siren.Components.Services;
 using Siren.Components.SessionStats;
@@ -97,6 +99,34 @@ public class RequestSenderTests : IClassFixture<EchoHostFixture>
         (await send).ShouldBe(SendOutcome.Completed);
         sending.Response.ShouldNotBeNull().StatusCode.ShouldBe(200);
         other.Response.ShouldBeNull();
+    }
+
+    [Fact(DisplayName = "A response is stored with the request it answered and when it came")]
+    public async Task Response_KeepsItsOrigin()
+    {
+        var before = DateTimeOffset.UtcNow;
+        var tab = OpenTab(EchoUrl, HttpMethod.Post);
+
+        await SendAsync(tab);
+
+        var origin = tab.Origin.ShouldNotBeNull();
+        origin.Method.ShouldBe("POST");
+        origin.RequestUri.ShouldBe(EchoUrl);
+        origin.ReceivedAt.ShouldBeInRange(before, DateTimeOffset.UtcNow);
+    }
+
+    [Fact(DisplayName = "A response has the same origin on its tab as in history, so neither is offered to compare with the other")]
+    public async Task Origin_MatchesHistory()
+    {
+        _settings.SaveHttpContent = true;
+        var history = Substitute.For<IHistoryService>();
+        HistoryRecord? record = null;
+        history.AddHistoryRecord(Arg.Do<HistoryRecord>(added => record = added));
+        var tab = OpenTab(EchoUrl);
+
+        await CreateSender(client: TestHttpRequestClient.Create(_settings, history)).SendAsync(tab.Id);
+
+        ReceivedResponse.From(record.ShouldNotBeNull()).ShouldNotBeNull().Origin.ShouldBe(tab.Origin.ShouldNotBeNull());
     }
 
     [Fact(DisplayName = "Only the sending tab is marked as sending, and only while it sends")]
@@ -329,7 +359,7 @@ public class RequestSenderTests : IClassFixture<EchoHostFixture>
     {
         var tab = OpenTab(EchoUrl, HttpMethod.Post, body: "{}");
         _bus.When(bus => bus.PublishAsync(Arg.Any<CommitRequestEdits>()))
-            .Do(_ => _tabs.SetRawBody(tab.Id, """{"typed":"late"}"""));
+            .Do(_ => _tabs.SetRawBody(tab.Id, tab.Request!, """{"typed":"late"}"""));
 
         (await SendAsync(tab)).ShouldBe(SendOutcome.Completed);
 

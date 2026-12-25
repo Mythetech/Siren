@@ -1,12 +1,15 @@
 using Bunit;
+using Bunit.TestDoubles;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using MudBlazor;
 using Mythetech.Framework.Infrastructure.MessageBus;
 using Mythetech.Framework.Infrastructure.Plugins;
 using NSubstitute;
 using Shouldly;
 using Siren.Components.AppContextPanel;
+using Siren.Components.Collections;
 using Siren.Components.History;
 using Siren.Components.SessionStats;
 using Siren.Test.Infrastructure;
@@ -104,4 +107,25 @@ public class ContextPanelTests : TestContext
 
         toggles.ShouldBe(1);
     }
+
+    [Fact(DisplayName = "A panel that throws leaves the rail working, so another panel can be opened")]
+    public async Task ThrowingPanel_LeavesTheRailWorking()
+    {
+        ComponentFactories.Add<CollectionsPanel, AlwaysThrows>();
+        var cut = RenderComponent<ContextPanel>();
+        var rail = PanelIds(cut);
+
+        await OpenAsync(cut, SirenPanels.Collections);
+
+        cut.FindComponents<MudAlert>().Count.ShouldBe(1);
+        PanelIds(cut).ShouldBe(rail);
+
+        await OpenAsync(cut, SirenPanels.History);
+
+        cut.FindComponents<MudAlert>().ShouldBeEmpty();
+        cut.HasComponent<Stub<HistoryPanel>>().ShouldBeTrue();
+    }
+
+    private static Task OpenAsync(IRenderedComponent<ContextPanel> cut, string panelId) =>
+        cut.Find($"[data-panel-id={panelId}] button").ClickAsync(new MouseEventArgs());
 }

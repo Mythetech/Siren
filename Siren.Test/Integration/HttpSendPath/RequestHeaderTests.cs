@@ -31,6 +31,19 @@ public class RequestHeaderTests : IClassFixture<EchoHostFixture>
 
     private static List<KeyValuePair<string, string>> Headers(string name, string value) => [new(name, value)];
 
+    [Fact(DisplayName = "A result keeps every value of every response header, the content's included")]
+    public async Task ResponseHeaders_AreAllKept()
+    {
+        var result = await TestHttpRequestClient.Create().SendHttpRequestAsync(
+            new HttpRequest { Method = HttpMethod.Get, RequestUri = $"{_host.BaseUrl}/cookies" }, CancellationToken.None);
+
+        var headers = result.AllHeaders.ShouldNotBeNull();
+        headers["Set-Cookie"].ShouldBe(["a=1", "b=2"]);
+        headers["Server"].ShouldBe(["nginx/1.2 (Ubuntu)"]);
+        headers["Content-Type"].ShouldBe(["application/json"]);
+        result.Copy().AllHeaders.ShouldNotBeNull()["Set-Cookie"].ShouldBe(["a=1", "b=2"]);
+    }
+
     [Fact(DisplayName = "A Content-Type header row sets the content type of the body")]
     public async Task ContentTypeHeader_SetsBodyContentType()
     {

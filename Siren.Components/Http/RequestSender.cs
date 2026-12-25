@@ -7,6 +7,7 @@ using MudBlazor;
 using Mythetech.Framework.Infrastructure.Commands;
 using Mythetech.Framework.Infrastructure.MessageBus;
 using Siren.Components.Http.Commands;
+using Siren.Components.Http.Comparison;
 using Siren.Components.Http.Models;
 using Siren.Components.Services;
 using Siren.Components.SessionStats;
@@ -150,7 +151,8 @@ public class RequestSender : IRequestSender
             if (result.Error != null)
                 return await FailAsync(tabId, result.Error, requestUri, cancellation);
 
-            if (!_tabs.SetResponse(tabId, result, ToDisplayText(result.ResponseText)))
+            var origin = new ResponseOrigin(request.Method.Method, requestUri, result.ReceivedAt);
+            if (!_tabs.SetResponse(tabId, result, ToDisplayText(result.ResponseText), origin))
                 return SendOutcome.TabClosed;
 
             _sessionStats.RecordRequest(requestUri, result.StatusCode, result.Duration.TotalMilliseconds);

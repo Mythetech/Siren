@@ -31,6 +31,7 @@ public class IndexTests : TestContext
         variables.GetEnvironments().Returns([]);
 
         _tabs = this.AddRequestTabs();
+        Services.AddSingleton<ResponsePanelState>();
         Services.AddSingleton(_sender);
         Services.AddSingleton(Substitute.For<IMessageBus>());
         Services.AddSingleton(variables);
@@ -42,7 +43,7 @@ public class IndexTests : TestContext
         Services.AddSingleton<PluginLoader>();
         Services.AddSingleton(Substitute.For<IUpdateService>());
         Services.AddLogging();
-        this.AddReadyJsGuards();
+        this.AddEditors();
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.AddMudServicesWithPopover();
     }
@@ -105,5 +106,18 @@ public class IndexTests : TestContext
         await click;
 
         FocusCalls.ShouldBe(before);
+    }
+
+    [Fact(DisplayName = "A response that can't be shown leaves the request on screen, ready to send")]
+    public async Task ThrowingResponsePanel_LeavesTheRequestUsable()
+    {
+        ComponentFactories.Add<ResponsePanel, AlwaysThrows>();
+        _sender.SendAsync(_tabs.Active.Id).Returns(SendOutcome.Completed);
+
+        var cut = RenderComponent<Siren.Components.Index>();
+
+        cut.FindComponents<MudAlert>().Count.ShouldBe(1);
+        await cut.Find(".send-request-button").ClickAsync(new MouseEventArgs());
+        await _sender.Received(1).SendAsync(_tabs.Active.Id);
     }
 }

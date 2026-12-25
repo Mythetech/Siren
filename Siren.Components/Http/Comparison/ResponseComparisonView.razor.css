@@ -1,0 +1,55 @@
+.response-comparison {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    min-height: 0;
+}
+
+.response-comparison-bar {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    white-space: nowrap;
+}
+
+.response-comparison-bar > * {
+    flex-shrink: 0;
+}
+
+.response-comparison-label {
+    color: var(--mud-palette-text-secondary);
+}
+
+/* The picker gives way first, so the controls after it stay in reach in a narrow panel. */
+.response-comparison-bar > .response-comparison-baseline {
+    flex: 0 1 340px;
+    min-width: 0;
+}
+
+/* As wide as a status chip, so the controls after it stay put while there is none. */
+.response-comparison-status {
+    min-width: 46px;
+}
+
+.response-comparison-content {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+
+/* Over the content's top edge, and only once a comparison takes long enough to notice. */
+.response-comparison-content ::deep .response-comparison-progress {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+    animation: response-comparison-progress-appear 0s 300ms both;
+}
+
+@keyframes response-comparison-progress-appear {
+    from {
+        visibility: hidden;
+    }
+}

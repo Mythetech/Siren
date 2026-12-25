@@ -56,6 +56,12 @@ namespace Siren.Components.Theme
 
         public static string Response => Round("network_ping");
 
+        public static string Compare => Round("difference");
+
+        public static string PreviousChange => Round("keyboard_arrow_up");
+
+        public static string NextChange => Round("keyboard_arrow_down");
+
         public static string Empty => Round("hide_source");
 
         public static string Edit => Round("edit");

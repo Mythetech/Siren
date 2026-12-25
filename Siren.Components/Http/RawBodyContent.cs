@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text;
+using Siren.Components.Http.Models;
 
 namespace Siren.Components.Http;
 
@@ -7,6 +8,17 @@ public static class RawBodyContent
 {
     private const string DefaultMediaType = "application/json";
     private const string ContentTypeHeader = "Content-Type";
+
+    /// <summary>
+    /// The content type the request's raw body is sent with: its header's, or else JSON.
+    /// </summary>
+    public static string ContentTypeOf(HttpRequest request)
+    {
+        var header = (request.Headers ?? []).FirstOrDefault(h =>
+            string.Equals(h.Key, ContentTypeHeader, StringComparison.OrdinalIgnoreCase));
+
+        return header.Key != null ? header.Value : DefaultMediaType;
+    }
 
     /// <summary>
     /// Builds the content for a raw request body. A content type the framework would reject, such as one

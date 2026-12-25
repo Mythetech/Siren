@@ -1,20 +1,13 @@
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Siren.Components.Variables;
 
 namespace Siren.Components.Services;
 
-public partial class VariableSubstitutionService : IVariableSubstitutionService
+public class VariableSubstitutionService : IVariableSubstitutionService
 {
     private readonly IVariableService _variableService;
     private readonly IEnumerable<IVariableValueResolver> _resolvers;
     private readonly ILogger<VariableSubstitutionService>? _logger;
-
-    // Matches {{variableName}} or {{$dynamicVar}}
-    private static readonly Regex VariablePattern = VariablePatternRegex();
-
-    // Matches $dynamicVar patterns (for inline dynamic variables)
-    private static readonly Regex DynamicVariablePattern = DynamicVariablePatternRegex();
 
     private const string SecretMask = "********";
 
@@ -34,36 +27,13 @@ public partial class VariableSubstitutionService : IVariableSubstitutionService
         if (string.IsNullOrEmpty(input))
             return input;
 
-        var variables = GetVariablesForEnvironment(environment);
-        // Build dictionary with environment-specific variables taking precedence over Global
-        var variableDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var v in variables.OrderBy(x => x.Group == VariableGroups.SystemGroup ? 0 : 1))
-        {
-            variableDict[v.Key] = v.Value;
-        }
+        var variables = VariableScope.For(_variableService.GetVariables(), environment);
 
-        return VariablePattern.Replace(input, match =>
-        {
-            var variableName = match.Groups[1].Value;
-
-            // Check if it's a dynamic variable reference like {{$timestamp}}
-            if (variableName.StartsWith('$'))
-            {
-                // For sync method, just return the raw dynamic variable - it won't be resolved
-                return match.Value;
-            }
-
-            if (variableDict.TryGetValue(variableName, out var value))
-            {
-                // If the value is a secret reference or dynamic, return it unresolved in sync mode
-                if (value.StartsWith('$'))
-                {
-                    return value;
-                }
-                return value;
-            }
-            return match.Value;
-        });
+        // A reference that needs a resolver, like {{$timestamp}}, is left for the async method
+        return VariableReferences.Replace(input, reference =>
+            !reference.Name.StartsWith('$') && variables.TryGetValue(reference.Name, out var variable)
+                ? variable.Value
+                : input.Substring(reference.Start, reference.Length));
     }
 
     /// <inheritdoc />
@@ -76,29 +46,21 @@ public partial class VariableSubstitutionService : IVariableSubstitutionService
         if (string.IsNullOrEmpty(input))
             return SubstitutionResult.Ok(input);
 
-        var variables = GetVariablesForEnvironment(environment);
-        // Build dictionary with environment-specific variables taking precedence over Global
-        var variableDict = new Dictionary<string, Variable>(StringComparer.OrdinalIgnoreCase);
-        foreach (var v in variables.OrderBy(x => x.Group == VariableGroups.SystemGroup ? 0 : 1))
-        {
-            variableDict[v.Key] = v;
-        }
+        var variables = VariableScope.For(_variableService.GetVariables(), environment);
 
         var errors = new List<string>();
         var hasSecrets = false;
         var result = input;
 
-        // Find all matches first, then process them
-        var matches = VariablePattern.Matches(input);
         var replacements = new Dictionary<string, string>();
 
-        foreach (Match match in matches)
+        foreach (var reference in VariableReferences.Find(input))
         {
             if (cancellationToken.IsCancellationRequested)
                 break;
 
-            var fullMatch = match.Value;
-            var variableName = match.Groups[1].Value;
+            var fullMatch = input.Substring(reference.Start, reference.Length);
+            var variableName = reference.Name;
 
             // Skip if we've already processed this exact match
             if (replacements.ContainsKey(fullMatch))
@@ -125,7 +87,7 @@ public partial class VariableSubstitutionService : IVariableSubstitutionService
                 }
             }
             // Check if it's a named variable
-            else if (variableDict.TryGetValue(variableName, out var variable))
+            else if (variables.TryGetValue(variableName, out var variable))
             {
                 var variableValue = variable.Value;
 
@@ -209,27 +171,4 @@ public partial class VariableSubstitutionService : IVariableSubstitutionService
         // No resolver could handle this value - return as-is
         return VariableResolutionResult.Ok(value);
     }
-
-    private List<Variable> GetVariablesForEnvironment(string? environment)
-    {
-        var allVariables = _variableService.GetVariables();
-
-        if (string.IsNullOrEmpty(environment))
-        {
-            return [];
-        }
-
-        return allVariables.Where(v =>
-            string.Equals(v.Group, environment, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(v.Group, VariableGroups.SystemGroup, StringComparison.OrdinalIgnoreCase)
-        ).ToList();
-    }
-
-    // Matches {{variableName}} or {{$dynamicVar}} - captures the inner content
-    [GeneratedRegex(@"\{\{(\$?\w+(?::\S+)?)\}\}", RegexOptions.Compiled)]
-    private static partial Regex VariablePatternRegex();
-
-    // Matches standalone $variable patterns
-    [GeneratedRegex(@"\$\w+", RegexOptions.Compiled)]
-    private static partial Regex DynamicVariablePatternRegex();
 }

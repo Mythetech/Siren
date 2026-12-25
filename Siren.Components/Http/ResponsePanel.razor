@@ -1,7 +1,8 @@
-﻿@using Microsoft.Extensions.Logging
+﻿@using Siren.Components.Http.Comparison
 @using Siren.Components.Settings
 @using Siren.Components.Http.Models
 @using Siren.Components.Http.Headers
+@using Siren.Components.Editing
 @implements IDisposable
 
 <SirenStack Class="h-100">
@@ -9,10 +10,10 @@
         <SirenIcon Icon="@SirenIcons.Response" Color="Color.Inherit"/>
         <SirenText Typo="Typo.h6" Color="Color.Inherit">Response</SirenText>
         <PanelViewDropdown T="ResponsePanelViewType"
-                           Value="@_panelViewType"
-                           ValueChanged="@HandlePanelViewTypeChanged"
+                           Value="@PanelState.View"
+                           ValueChanged="@PanelState.Show"
                            Items="@_panelViewTypes" />
-        @if (_panelViewType == ResponsePanelViewType.Body)
+        @if (PanelState.View == ResponsePanelViewType.Body)
         {
             <SirenToggleGroup T="ResponseViewType"
                               Value="@_currentViewType"
@@ -41,24 +42,24 @@
                                  ResponseSize="@Tab.Response.ResponseSize"
                                  DisplayText="@GetSizeDisplayText()" />
         }
-        @if (_panelViewType == ResponsePanelViewType.Body && _currentViewType == ResponseViewType.Json)
+        @if (PanelState.View == ResponsePanelViewType.Body && _currentViewType == ResponseViewType.Json)
         {
             <SirenIconButton Icon="@SirenIcons.Format" Size="Size.Small" Tooltip="Format"
                              OnClick="@(async () => await FormatDocumentAsync())"/>
             <SirenIconButton Icon="@SirenIcons.Search" Size="Size.Small" Tooltip="Search"
-                             OnClick="@(async () => await OpenSearchAsync())"/>
+                             OnClick="@OpenSearchAsync"/>
         }
-        @if (_panelViewType == ResponsePanelViewType.Body)
+        @if (PanelState.View == ResponsePanelViewType.Body)
         {
             <SirenIconButton Icon="@SirenIcons.Copy" Size="Size.Small" Tooltip="Copy" OnClick="Copy"/>
         }
     </SirenStack>
 
-    @if (_panelViewType == ResponsePanelViewType.Body)
+    @if (PanelState.View == ResponsePanelViewType.Body)
     {
         @if (_currentViewType == ResponseViewType.Json)
         {
-            <SirenEditor @ref="_editor" EditorId="siren-response-editor" DocumentId="@Tab.Id" Text="@ResponseText"/>
+            <JsonViewer @ref="_viewer" Text="@ResponseText" Minimap="true"/>
         }
         else if (_currentViewType == ResponseViewType.Text)
         {
@@ -73,13 +74,17 @@
             <HtmlViewer HtmlContent="@ResponseText" BaseUrl="@(Tab.Request?.RequestUri)"/>
         }
     }
-    else if (_panelViewType == ResponsePanelViewType.Headers)
+    else if (PanelState.View == ResponsePanelViewType.Headers)
     {
         <HeadersEditor Headers="@ResponseHeaderRows()"
                        ReadOnly="true"
                        AllowEnable="false"
                        ShowSystemHeaders="true"
                        ShowAddButton="false" />
+    }
+    else if (PanelState.View == ResponsePanelViewType.Compare)
+    {
+        <ResponseComparisonView Tab="@Tab" />
     }
 </SirenStack>
 
@@ -88,17 +93,16 @@
 
     [Inject] RequestTabsState Tabs { get; set; } = default!;
 
+    [Inject] ResponsePanelState PanelState { get; set; } = default!;
+
     [Inject] IJsApiService JsApiService { get; set; } = default!;
 
     [Inject] ISnackbar Snackbar { get; set; } = default!;
 
     [Inject] SettingsState Settings { get; set; } = default!;
 
-    [Inject] ILogger<ResponsePanel> Logger { get; set; } = default!;
+    private JsonViewer? _viewer;
 
-    public SirenEditor _editor { get; set; } = default!;
-
-    private ResponsePanelViewType _panelViewType = ResponsePanelViewType.Body;
     private readonly ResponsePanelViewType[] _panelViewTypes = Enum.GetValues<ResponsePanelViewType>();
     private List<HeaderModel> _responseHeaders = new();
     private RequestResult? _responseHeadersSource;
@@ -114,6 +118,8 @@
     {
         Tabs.ActiveTabChanged += HandleTabChanged;
         Tabs.ResponseChanged += HandleTabChanged;
+        Tabs.BaselineChanged += HandleTabChanged;
+        PanelState.ViewChanged += HandleViewChanged;
         AppState.OnDarkModeChanged += HandleDarkModeChanged;
         Settings.SettingsChanged += HandleSettingsChanged;
     }
@@ -122,11 +128,18 @@
     {
         Tabs.ActiveTabChanged -= HandleTabChanged;
         Tabs.ResponseChanged -= HandleTabChanged;
+        Tabs.BaselineChanged -= HandleTabChanged;
+        PanelState.ViewChanged -= HandleViewChanged;
         AppState.OnDarkModeChanged -= HandleDarkModeChanged;
         Settings.SettingsChanged -= HandleSettingsChanged;
     }
 
     private void HandleTabChanged(SirenNetworkRequest tab)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleViewChanged()
     {
         InvokeAsync(StateHasChanged);
     }
@@ -158,8 +171,6 @@
         return FormattingUtils.FormatSize(totalSize, Settings.SizeDisplay);
     }
 
-    private void HandlePanelViewTypeChanged(ResponsePanelViewType newViewType) => _panelViewType = newViewType;
-
     private void HandleViewTypeChanged(ResponseViewType newViewType) => _currentViewType = newViewType;
 
     // Rebuilt only for a new response, so the rows keep their identity while the same response is on screen
@@ -180,19 +191,7 @@
 
     public async Task Copy()
     {
-        string value = ResponseText;
-
-        if (_currentViewType == ResponseViewType.Json && _editor?.Editor != null)
-        {
-            try
-            {
-                value = await _editor.Editor.GetValue() ?? "";
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(ex, "Failed to get response content from editor for copy");
-            }
-        }
+        var value = _currentViewType == ResponseViewType.Json && _viewer != null ? _viewer.CurrentText : ResponseText;
 
         if (!string.IsNullOrWhiteSpace(value))
             await JsApiService.CopyToClipboardAsync(value);
@@ -202,30 +201,10 @@
 
     private async Task FormatDocumentAsync()
     {
-        try
-        {
-            await _editor.ToggleReadonly();
-
-            await _editor.Editor.Trigger("siren-response-editor", "editor.action.formatDocument", "");
-
-            await _editor.ToggleReadonly();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Failed to format response document");
-        }
+        if (_viewer != null && await _viewer.FormatAsync() == FormatOutcome.HasErrors)
+            Snackbar.Add("This response isn't valid JSON, so it can't be formatted", Severity.Warning);
     }
 
-    private async Task OpenSearchAsync()
-    {
-        try
-        {
-            await _editor.Editor.Trigger("siren-response-editor", "actions.find", "");
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Failed to open search dialog");
-        }
-    }
+    private Task OpenSearchAsync() => _viewer?.OpenFindAsync() ?? Task.CompletedTask;
 
 }
